@@ -10,3 +10,8 @@ const variants = {
 export function btn(variant: keyof typeof variants = 'primary', extra = '') {
   return `${base} ${variants[variant]} ${extra}`.trim();
 }
+
+// Oswald version for gameplay and other in-game screens
+export function btnDisplay(variant: keyof typeof variants = 'primary', extra = '') {
+  return btn(variant, `!font-display !font-bold !tracking-wider ${extra}`);
+}
