@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { ArrowLeft, CheckCircle2, Swords, Trophy } from 'lucide-react';
 import editionsData from '@/data/editions.json';
 import { supabase } from '@/lib/supabase';
-import { calculateRank } from '@/lib/gameRules';
+import { SCORING, calculateRank } from '@/lib/gameRules';
 import { AvatarPortrait } from '@/components/AvatarPortrait';
 
 export default function LeaderboardPage() {
@@ -14,6 +14,7 @@ export default function LeaderboardPage() {
   const [me, setMe] = useState<any>(null);
   const [editors, setEditors] = useState<any[]>([]);
   const [wonEditionsByRival, setWonEditionsByRival] = useState<Record<string, Set<string>>>({});
+  const [bonusesUsed, setBonusesUsed] = useState(0);
   const [selectedRival, setSelectedRival] = useState<any>(null);
   const [selectedEdition, setSelectedEdition] = useState('editorial-01');
   const [creatingDuel, setCreatingDuel] = useState(false);
@@ -56,7 +57,23 @@ export default function LeaderboardPage() {
       map[d.opponent_id].add(d.edition_id);
     }
     setWonEditionsByRival(map);
+
+    // Track lifetime duel bonuses awarded (max 4)
+    const { count: bonusCount } = await supabase
+      .from('press_duels')
+      .select('id', { count: 'exact', head: true })
+      .eq('challenger_id', user.id)
+      .eq('bonus_awarded', true);
+
+    setBonusesUsed(bonusCount ?? 0);
     setLoading(false);
+  }
+
+  function bonusEligible(rival: any): boolean {
+    return (
+      bonusesUsed < SCORING.MAX_DUEL_BONUSES &&
+      (rival.best_round_score || 0) >= SCORING.MIN_GHOST_FOR_BONUS
+    );
   }
 
   function getAvailableEditionsForRival(rivalId: string): string[] {
@@ -145,7 +162,7 @@ export default function LeaderboardPage() {
                 <Trophy className="w-6 h-6 text-[#932A13]" /> NEWSROOM RANKINGS & 1V1 DUELS
               </h1>
               <p className="text-xs font-mono text-[#2C251E]">
-                Beat a rival’s Ghost once per unlocked edition for a +150 pt Duel Bonus
+                Beat a rival’s Ghost (500+ pts) for a +150 pt Duel Bonus • up to 4 bonuses in total ({bonusesUsed}/4 used)
               </p>
             </div>
           </div>
@@ -184,7 +201,7 @@ export default function LeaderboardPage() {
                     <p className="font-mono text-[11px] text-[#1E4D3B] font-bold">
                       {liveRank} • Ghost Best: {ed.best_round_score || 0} pts •{' '}
                       {ed.duel_wins || 0} Duel Wins
-                      {!isMe && ` • Beaten: ${beatenCount}/${myUnlockedCount} Editions`}
+                      {!isMe && ` • ${bonusEligible(ed) ? 'Bonus available' : 'No bonus'}`}
                     </p>
                   </div>
                 </div>
@@ -233,7 +250,16 @@ export default function LeaderboardPage() {
               You are challenging <strong>@{selectedRival.username}</strong>’s Copy Desk Ghost.
               Score higher than{' '}
               <strong>{Math.max(250, selectedRival.best_round_score || 300)} pts</strong> before the
-              120s deadline to earn a <strong>+150 pt Duel Bonus</strong>!
+              120s deadline.{' '}
+              {bonusEligible(selectedRival) ? (
+                <>
+                  Win to earn a <strong>+150 pt Duel Bonus</strong>!
+                </>
+              ) : (
+                <span className="font-bold text-[#932A13]">
+                  No bonus for this duel (ghost too weak or bonus limit reached).
+                </span>
+              )}
             </p>
 
             <div className="mt-4 p-3 bg-white border-2 border-[#101311] font-mono text-xs">

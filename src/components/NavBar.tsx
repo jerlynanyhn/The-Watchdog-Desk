@@ -23,7 +23,7 @@ function dateText() {
 // Today's date, generated in the browser (empty on the server, so no hydration mismatch)
 export function TodayDate() {
   const text = useSyncExternalStore(subscribe, dateText, () => '');
-  return <time className="font-serif text-sm">{text}</time>;
+  return <time className="font-serif text-xs tracking-wider">{text}</time>;
 }
 
 export function LogoutButton() {
