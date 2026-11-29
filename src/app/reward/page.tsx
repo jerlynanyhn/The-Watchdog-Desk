@@ -1,182 +1,288 @@
 'use client';
 
 import { Suspense, useEffect, useState } from 'react';
-import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Newspaper, Award, BookOpen, ArrowRight, Trophy } from 'lucide-react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import editionsData from '@/data/editions.json';
 import { supabase } from '@/lib/supabase';
+import { scoreBreakdown } from '@/lib/gameRules';
+import { PaperPage } from '@/components/PaperPage';
+import { btn } from '@/lib/ui';
+import type { ProfileRow } from '@/types/database';
+
+interface Word {
+  answer: string;
+}
+
+interface Paragraph {
+  segments: string[];
+  blanks?: Word[];
+  targets?: Word[];
+}
+
+interface EditionEntry {
+  id: string;
+  category: string;
+  editionNumber: string;
+  headline: string;
+  paragraphs: Paragraph[];
+}
+
+type RewardProfile = Pick<
+  ProfileRow,
+  'full_name' | 'completed_editions'
+>;
+
+const EDITIONS = editionsData as unknown as Record<string, EditionEntry>;
+
+function EditionImage({ editionId }: { editionId: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null; // no illustration for this edition: just skip it
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={`/images/reward-${editionId}.webp`}
+      alt=""
+      onError={() => setFailed(true)}
+      className="mb-4 aspect-[16/7] w-full border-2 border-stroke object-cover"
+    />
+  );
+}
+
+function ArticleParagraph({ p }: { p: Paragraph }) {
+  const answers = (p.blanks ?? p.targets ?? []).map((w) => w.answer);
+  return (
+    <p className="mb-4 text-justify font-serif text-base leading-relaxed">
+      {p.segments.map((seg, i) => (
+        <span key={i}>
+          {seg}
+          {answers[i] && (
+            <strong className="font-bold text-brand-green underline decoration-2 underline-offset-2">
+              {answers[i].toLowerCase()}
+            </strong>
+          )}
+        </span>
+      ))}
+    </p>
+  );
+}
+
+function ScoreRow({
+  label,
+  detail,
+  value,
+  strong = false,
+}: {
+  label: string;
+  detail?: string;
+  value: string;
+  strong?: boolean;
+}) {
+  return (
+    <div
+      className={`flex items-baseline justify-between gap-3 border-b border-ink py-2 last:border-b-0 ${
+        strong ? 'font-bold' : ''
+      }`}
+    >
+      <dt className="font-display text-lg uppercase tracking-wide sm:text-xl">
+        {label}
+        {detail && (
+          <span className="ml-2 font-serif text-xs font-normal normal-case opacity-70">
+            ({detail})
+          </span>
+        )}
+      </dt>
+      <dd className="shrink-0 font-serif text-base sm:text-lg">{value}</dd>
+    </div>
+  );
+}
 
 function RewardContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
+  const [profile, setProfile] = useState<RewardProfile | null>(null);
 
-  const editionId = searchParams.get('editionId') || 'editorial-01';
-  const pointsEarned = Number(searchParams.get('score') || 0);
-  const roundScore = Number(searchParams.get('roundScore') || 0);
-  const secondsLeft = Number(searchParams.get('secondsLeft') || 0);
-  const livesLeft = Number(searchParams.get('lives') || 5);
+  const editionId = searchParams.get('editionId') ?? '';
+  const edition = EDITIONS[editionId];
+
+  const num = (key: string) => {
+    const n = Number(searchParams.get(key) ?? 0);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const pointsEarned = num('score'); // what was added to career total
+  const roundScore = num('roundScore');
+  const secondsLeft = num('secondsLeft');
+  const mistakes = num('mistakes');
   const isRepeat = searchParams.get('repeat') === '1';
-  const duelOutcome = searchParams.get('duelOutcome') || 'none';
-  const duelBonus = Number(searchParams.get('duelBonus') || 0);
-  const duelWon = duelOutcome === 'won';
-
-  const edition = (editionsData as any)[editionId];
-  const [profile, setProfile] = useState<any>(null);
+  const duelOutcome = searchParams.get('duelOutcome') ?? 'none';
+  const duelBonus = num('duelBonus');
+  const duelTarget = num('duelTarget');
 
   useEffect(() => {
-    async function loadProfile() {
+    let active = true;
+
+    async function load() {
       const {
         data: { user },
       } = await supabase.auth.getUser();
       if (!user) {
-        router.push('/');
+        router.replace('/');
         return;
       }
-      const { data } = await supabase.from('profiles').select('*').eq('id', user.id).single();
-      if (data) setProfile(data);
+
+      const { data } = await supabase
+        .from('profiles')
+        .select('full_name, completed_editions')
+        .eq('id', user.id)
+        .single();
+
+      if (!active) return;
+
+      const done: string[] = Array.isArray(data?.completed_editions) ? data.completed_editions : [];
+      // Only editions you actually finished can be shown here
+      if (!data || !edition || !done.includes(editionId)) {
+        router.replace('/newsroom');
+        return;
+      }
+      setProfile(data as RewardProfile);
     }
-    loadProfile();
-  }, [router]);
+
+    load();
+    return () => {
+      active = false;
+    };
+  }, [router, editionId, edition]);
 
   if (!edition || !profile) {
     return (
-      <div className="min-h-screen bg-[#191410] text-[#F2EDE1] flex items-center justify-center font-mono">
-        Printing Front-Page Edition...
-      </div>
+      <PaperPage nav={false} compact big>
+        <p role="status" className="py-16 text-center font-mono text-sm">
+          Printing front page...
+        </p>
+      </PaperPage>
     );
   }
 
-  const p1 = edition.paragraphs[0];
-  const p2 = edition.paragraphs[1];
-  const p3 = edition.paragraphs[2];
+  const words = edition.paragraphs
+    .flatMap((p) => [...(p.blanks ?? []), ...(p.targets ?? [])])
+    .map((w) => w.answer);
+
+  const b = scoreBreakdown({
+    wordsSolved: words.length,
+    mistakes,
+    secondsLeft,
+    hintsUsed: 0,
+  });
 
   return (
-    <main className="min-h-screen bg-[#191410] text-[#101311] p-4 md:p-8 flex items-center justify-center">
-      <div className="max-w-4xl w-full bg-[#F2EDE1] border-4 border-[#101311] shadow-[10px_10px_0px_#101311]">
-        {/* Top Press Banner */}
-        <div className="bg-[#1E4D3B] text-[#F2EDE1] px-6 py-3 border-b-4 border-[#101311] flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider">
-            <Award className="w-4 h-4 text-yellow-300" />
-            <span>EXTRA! EDITION APPROVED FOR MORNING PRINT</span>
-          </div>
-          <span className="font-mono text-xs">
-            {isRepeat ? 'PRACTICE REPLAY • 0 PTS' : `+${pointsEarned} PTS EARNED`}
-            {duelWon && duelBonus > 0 && ` • +${duelBonus} 1V1 DUEL BONUS!`}
-            {duelWon && duelBonus === 0 && ' • GHOST DEFEATED (NO BONUS)'}
-          </span>
+    <PaperPage nav={false} compact big>
+      <article>
+        <p className="font-display text-sm uppercase text-brand-red">
+          {edition.category} • {edition.editionNumber}
+        </p>
+        <h1 className="mt-1 font-display text-3xl font-bold leading-tight sm:text-4xl">
+          {edition.headline}
+        </h1>
+        <p className="mb-4 mt-1 border-b border-ink pb-3 font-serif text-xs">
+          By {profile.full_name}
+        </p>
+
+        <EditionImage key={editionId} editionId={editionId} />
+
+        <div className="lg:columns-2 lg:gap-8">
+          {edition.paragraphs.map((p, i) => (
+            <ArticleParagraph key={i} p={p} />
+          ))}
         </div>
+      </article>
 
-        {/* Broadsheet Front-Page Clipping */}
-        <div className="p-6 md:p-10">
-          <div className="text-center border-b-4 border-double border-[#101311] pb-4 mb-6">
-            <p className="font-mono text-[11px] uppercase tracking-widest text-[#932A13] font-bold">
-              METRO MALINAM • {edition.category} • {edition.editionNumber}
-            </p>
-            <h1 className="font-serif text-3xl md:text-5xl font-black tracking-tight mt-1">
-              THE BOOLEAN BULLETIN
-            </h1>
-            <div className="flex justify-between items-center text-[11px] font-mono mt-3 pt-2 border-t border-[#101311]">
-              <span>FINAL EDITION</span>
-              <span>VERIFIED BY: {profile.full_name.toUpperCase()}</span>
-              <span>RANK: {profile.editorial_rank.toUpperCase()}</span>
-            </div>
-          </div>
+      {/* Score breakdown */}
+      <section className="mt-6 border-2 border-stroke bg-card p-4 sm:p-6" aria-label="Score breakdown">
+        {isRepeat && (
+          <p
+            role="status"
+            className="mb-3 border-2 border-ink bg-ink px-3 py-2 text-center font-display text-sm font-bold uppercase tracking-wide text-paper"
+          >
+            This edition is already scored
+          </p>
+        )}
 
-          {/* Published Headline & Completed Article */}
-          <article className="bg-[#F7F3EA] border-2 border-[#101311] p-5 md:p-6">
-            <h2 className="font-serif text-2xl md:text-3xl font-black leading-tight mb-3">
-              {edition.headline}
-            </h2>
-            <p className="font-mono text-xs text-[#2C251E] mb-4 pb-3 border-b border-[#101311]">
-              By <strong>{profile.full_name}</strong> (@{profile.username}) • Copy Desk Verified
-            </p>
+        <dl>
+          <ScoreRow label="Words solved" value={`+${b.words.toLocaleString()} pts`} />
+          <ScoreRow
+            label="Credibility bonus"
+            detail={mistakes === 0 ? 'clean copy' : `${mistakes} mistake${mistakes > 1 ? 's' : ''}`}
+            value={`+${b.credibility.toLocaleString()} pts`}
+          />
+          <ScoreRow label="Deadline speed bonus" value={`+${b.speed.toLocaleString()} pts`} />
+          <ScoreRow label="Total edition score" value={`${roundScore.toLocaleString()} pts`} strong />
+          {duelBonus > 0 && (
+            <ScoreRow label="1v1 duel bonus" value={`+${duelBonus.toLocaleString()} pts`} />
+          )}
+          <ScoreRow
+            label="Added to career"
+            value={`+${pointsEarned.toLocaleString()} pts`}
+            strong
+          />
+        </dl>
 
-            <div className="space-y-4 font-serif text-base leading-relaxed text-[#101311]">
-              <p>
-                {p1.segments[0]}
-                <strong className="text-[#1E4D3B] underline decoration-2">
-                  {p1.blanks[0].answer}
-                </strong>
-                {p1.segments[1]}
-                <strong className="text-[#1E4D3B] underline decoration-2">
-                  {p1.blanks[1].answer}
-                </strong>
-                {p1.segments[2]}
-              </p>
-              <p>
-                {p2.segments[0]}
-                <strong className="text-[#1E4D3B] underline decoration-2">
-                  {p2.targets[0].answer}
-                </strong>
-                {p2.segments[1]}
-                <strong className="text-[#1E4D3B] underline decoration-2">
-                  {p2.targets[1].answer}
-                </strong>
-                {p2.segments[2]}
-              </p>
-              <p>
-                {p3.segments[0]}
-                <strong className="text-[#1E4D3B] underline decoration-2">
-                  {p3.blanks[0].answer}
-                </strong>
-                {p3.segments[1]}
-                <strong className="text-[#1E4D3B] underline decoration-2">
-                  {p3.blanks[1].answer}
-                </strong>
-                {p3.segments[2]}
-              </p>
-            </div>
-          </article>
+        {duelOutcome === 'won' && (
+          <p className="mt-3 font-serif text-sm">
+            {duelBonus > 0
+              ? 'Ghost defeated! Duel bonus awarded.'
+              : "Ghost defeated, but no bonus: you already beat this rival on this edition, or reached the bonus limit, or the rival's ghost was too weak for a bonus."}
+          </p>
+        )}
+        {duelOutcome === 'lost' && (
+          <p className="mt-3 font-serif text-sm">
+            The ghost held on this time. You needed more than {duelTarget.toLocaleString()} pts.
+          </p>
+        )}
+      </section>
 
-          {/* Round Performance Summary Strip */}
-          <div className="mt-6 grid grid-cols-2 md:grid-cols-4 gap-3 text-center font-mono">
-            <div className="p-3 bg-white border-2 border-[#101311]">
-              <p className="text-[10px] uppercase text-[#2C251E]">Round Score</p>
-              <p className="text-lg font-black text-[#1E4D3B]">{roundScore}</p>
-            </div>
-            <div className="p-3 bg-white border-2 border-[#101311]">
-              <p className="text-[10px] uppercase text-[#2C251E]">Time Remaining</p>
-              <p className="text-lg font-black">{secondsLeft}s</p>
-            </div>
-            <div className="p-3 bg-white border-2 border-[#101311]">
-              <p className="text-[10px] uppercase text-[#2C251E]">Lives Intact</p>
-              <p className="text-lg font-black text-[#932A13] flex items-center justify-center gap-1">
-                <Newspaper className="w-4 h-4" /> {livesLeft}/5
-              </p>
-            </div>
-            <div className="p-3 bg-white border-2 border-[#101311]">
-              <p className="text-[10px] uppercase text-[#2C251E]">Words Unlocked</p>
-              <p className="text-lg font-black">{isRepeat ? 'No new words' : '+6 New'}</p>
-            </div>
-          </div>
-
-          {/* Action Buttons */}
-          <div className="mt-6 flex flex-wrap gap-3">
-            <Link
-              href="/newsroom"
-              className="flex-1 py-3 px-4 bg-[#101311] hover:bg-[#2C251E] text-[#F2EDE1] font-bold uppercase text-xs text-center border-2 border-[#101311] flex items-center justify-center gap-2"
-            >
-              Next Assignment in Newsroom <ArrowRight className="w-4 h-4" />
-            </Link>
-            <Link
-              href="/glossary"
-              className="py-3 px-4 bg-white hover:bg-[#EAE2D0] text-[#101311] font-bold uppercase text-xs border-2 border-[#101311] flex items-center justify-center gap-1.5"
-            >
-              <BookOpen className="w-4 h-4 text-[#1E4D3B]" /> Review in Glossary
-            </Link>
-            {duelOutcome !== 'none' && (
-              <Link
-                href="/leaderboard"
-                className="py-3 px-4 bg-[#932A13] text-white font-bold uppercase text-xs border-2 border-[#101311] flex items-center justify-center gap-1.5"
+      {/* Words + stamp */}
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-6">
+        <section className="min-w-0 flex-1" aria-label="Words">
+          <h2 className="font-display text-xl uppercase">
+            {isRepeat ? 'Words from this edition' : 'Words logged to glossary'}
+          </h2>
+          <ul className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            {words.map((w) => (
+              <li
+                key={w}
+                className="border-2 border-stroke bg-row px-2 py-3 text-center font-serif text-sm font-bold capitalize"
               >
-                <Trophy className="w-4 h-4" /> View Duel Standing
-              </Link>
-            )}
-          </div>
-        </div>
+                {w.toLowerCase()}
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/images/stamp-approved.png"
+          alt="Approved"
+          className="w-32 -rotate-6 sm:w-40"
+        />
       </div>
-    </main>
+
+      <div className="mt-6 flex flex-wrap gap-3">
+        <Link href="/newsroom" className={btn('primary')}>
+          Return to newsroom
+        </Link>
+        <Link href={`/play/${editionId}`} className={btn('outline')}>
+          Play again
+        </Link>
+        <Link href="/glossary" className={btn('outline')}>
+          Press glossary
+        </Link>
+        {duelOutcome !== 'none' && (
+          <Link href="/leaderboard" className={btn('danger')}>
+            Duel standings
+          </Link>
+        )}
+      </div>
+    </PaperPage>
   );
 }
 
@@ -184,9 +290,11 @@ export default function RewardPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#191410] text-[#F2EDE1] flex items-center justify-center font-mono">
-          Typesetting Front Page...
-        </div>
+        <PaperPage nav={false} compact big>
+          <p role="status" className="py-16 text-center font-mono text-sm">
+            Printing front page...
+          </p>
+        </PaperPage>
       }
     >
       <RewardContent />

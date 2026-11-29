@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CheckCircle2, ShieldAlert, Swords } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { calculateRank, calculateRoundScore, computeCurrentLives } from '@/lib/gameRules';
+import { SCORING, calculateRank, calculateRoundScore, computeCurrentLives } from '@/lib/gameRules';
 import editionsData from '@/data/editions.json';
 import { PaperPage } from '@/components/PaperPage';
 import { SeniorEditor, type EditorName } from '@/components/SeniorEditor';
@@ -44,7 +44,6 @@ const EDITIONS = editionsData as unknown as Record<string, EditionEntry>;
 const ROUND_DURATION_SECONDS = 120;
 const COUNTDOWN_SECONDS = 3;
 const DEFAULT_UNLOCKED = ['editorial-01', 'feature-01', 'entertainment-01'];
-const MAX_DUEL_BONUSES_PER_RIVAL = 3;
 
 function editorFor(editionId: string): EditorName {
   if (editionId.startsWith('editorial')) return 'bald';
@@ -58,7 +57,7 @@ const blankCls = (active: boolean) =>
   }`;
 
 const optionCls =
-  'min-h-11 border-2 border-stroke bg-row px-4 py-2 text-left font-serif text-base uppercase transition-colors hover:border-ink hover:bg-card';
+  'min-h-11 border-2 border-stroke bg-row px-4 py-2 text-left font-serif text-base transition-colors hover:border-ink hover:bg-card';
 
 export default function PlayEditionPage({
   params,
@@ -298,11 +297,9 @@ export default function PlayEditionPage({
 
     const rawRoundScore = calculateRoundScore({
       wordsSolved: allEditionWords.length,
-      remainingLives: lives,
+      mistakes,
       secondsLeft: timeLeft,
-      wrongAttempts: mistakes,
       hintsUsed: 0,
-      wonDuel: false,
     });
 
     const { data: profile, error: fetchErr } = await supabase
@@ -348,13 +345,29 @@ export default function PlayEditionPage({
         const wins = priorWins ?? [];
         const alreadyBeatThisEdition = wins.some((w) => w.edition_id === duelRecord.edition_id);
         const beatRival = rawRoundScore > duelRecord.target_score;
+
+        const { count: bonusesUsed } = await supabase
+          .from('press_duels')
+          .select('id', { count: 'exact', head: true })
+          .eq('challenger_id', userId)
+          .eq('bonus_awarded', true);
+
         duelOutcome = beatRival ? 'won' : 'lost';
         duelBonus =
-          beatRival && !alreadyBeatThisEdition && wins.length < MAX_DUEL_BONUSES_PER_RIVAL ? 150 : 0;
+          beatRival &&
+          !alreadyBeatThisEdition &&
+          (bonusesUsed ?? 0) < SCORING.MAX_DUEL_BONUSES &&
+          duelRecord.target_score >= SCORING.MIN_GHOST_FOR_BONUS
+            ? SCORING.DUEL_BONUS
+            : 0;
 
         const { error: duelErr } = await supabase
           .from('press_duels')
-          .update({ challenger_score: rawRoundScore, status: beatRival ? 'won' : 'lost' })
+          .update({
+            challenger_score: rawRoundScore,
+            status: beatRival ? 'won' : 'lost',
+            bonus_awarded: duelBonus > 0,
+          })
           .eq('id', duelId);
         if (duelErr) console.error('Duel update error:', duelErr.message);
 
@@ -423,7 +436,7 @@ export default function PlayEditionPage({
       score: String(totalEarnedThisRun),
       roundScore: String(rawRoundScore),
       secondsLeft: String(timeLeft),
-      lives: String(lives),
+      mistakes: String(mistakes),
       repeat: isRepeat ? '1' : '0',
       duelOutcome,
       duelTarget: String(duelTarget),
@@ -528,7 +541,7 @@ export default function PlayEditionPage({
           onClick={() => setActiveBlankIdx(i)}
           className={blankCls(activeBlankIdx === i)}
         >
-          {step1Answers[i] || `[ ${i + 1} ]`}
+          {step1Answers[i].toLowerCase() || `[ ${i + 1} ]`}
         </button>
       );
     }
@@ -539,7 +552,7 @@ export default function PlayEditionPage({
           onClick={() => setOpenTargetIdx(i)}
           className={`${blankCls(openTargetIdx === i)} text-brand-red`}
         >
-          {step2Answers[i] || currentParagraph.targets[i].typo}
+          {(step2Answers[i] || currentParagraph.targets[i].typo || '').toLowerCase()}
         </button>
       );
     }
@@ -555,12 +568,12 @@ export default function PlayEditionPage({
         onKeyDown={(e) => {
           if (e.key === 'Enter') verifyStep3AndPublish();
         }}
-        placeholder={`WORD ${i + 1}`}
+        placeholder={`word ${i + 1}`}
         aria-label={`Missing word ${i + 1}`}
         autoComplete="off"
         autoCapitalize="off"
         spellCheck={false}
-        className="mx-1 w-32 border-2 border-stroke bg-row px-2 py-0.5 font-serif text-base uppercase sm:w-40"
+        className="mx-1 w-32 border-2 border-stroke bg-row px-2 py-0.5 font-serif text-base sm:w-40"
       />
     );
   };
@@ -645,7 +658,7 @@ export default function PlayEditionPage({
                         onClick={() => handleSelectToken(token)}
                         className={optionCls}
                       >
-                        {token}
+                        {token.toLowerCase()}
                       </button>
                     ))}
                   </div>
@@ -658,7 +671,7 @@ export default function PlayEditionPage({
               {currentParagraph.type === 'spelling' && currentParagraph.targets && (
                 <>
                   <p className="mb-2 font-display text-sm uppercase tracking-wide">
-                    Choose valid word for &ldquo;{currentParagraph.targets[openTargetIdx].typo}&rdquo;
+                    Choose valid word for &ldquo;{currentParagraph.targets[openTargetIdx].typo?.toLowerCase()}&rdquo;
                   </p>
                   <div className="flex flex-col gap-2">
                     {currentParagraph.targets[openTargetIdx].options?.map((opt) => (
@@ -670,7 +683,7 @@ export default function PlayEditionPage({
                           step2Answers[openTargetIdx] === opt ? '!border-ink !bg-ink !text-paper' : ''
                         }`}
                       >
-                        {opt}
+                        {opt.toLowerCase()}
                       </button>
                     ))}
                   </div>

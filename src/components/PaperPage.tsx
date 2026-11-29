@@ -26,12 +26,14 @@ export function PaperPage({
   children,
   nav = true,
   compact = false,
+  big = false,
   navActions,
   topRight,
 }: {
   children: ReactNode;
   nav?: boolean;
   compact?: boolean;
+  big?: boolean;
   navActions?: ReactNode;
   topRight?: ReactNode;
 }) {
@@ -48,13 +50,17 @@ export function PaperPage({
             {topRight ?? (nav ? <LogoutButton /> : null)}
           </div>
 
-          <header className="border-y-[3px] border-double border-ink py-2 text-center">
-            <p className="font-serif text-[11px] tracking-[0.25em] sm:text-sm">
+          <header className="border-y-[3px] border-double border-ink py-2.5 text-center">
+            <p className="font-serif text-xs tracking-[0.25em] sm:text-sm">
               The Watchdog Desk • Metro Malinam
             </p>
             <p
               className={`font-masthead leading-tight ${
-                compact ? 'text-3xl sm:text-5xl' : 'text-4xl sm:text-6xl lg:text-7xl'
+                big
+                  ? 'text-5xl sm:text-7xl lg:text-8xl'
+                  : compact
+                    ? 'text-3xl sm:text-5xl'
+                    : 'text-5xl sm:text-7xl lg:text-8xl'
               }`}
             >
               The Boolean Bulletin
