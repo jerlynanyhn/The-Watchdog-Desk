@@ -29,7 +29,7 @@ export async function POST(req: Request) {
   const { data: rec } = await db.from('recovery').select('*').eq('user_id', userId).maybeSingle();
   if (!rec) return NextResponse.json(FAIL, { status: 400 });
   if (rec.locked_until && new Date(rec.locked_until).getTime() > Date.now()) {
-    return NextResponse.json(FAIL, { status: 429 });
+    return NextResponse.json(FAIL, { status: 400 });
   }
 
   if (!verifyAnswer(answer, rec.answer_hash)) {
