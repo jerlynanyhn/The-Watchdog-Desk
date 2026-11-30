@@ -6,7 +6,7 @@ export interface ProfileRow {
   email: string | null;
   full_name: string;
   username: string;
-  gender: GenderDesk;
+  gender: GenderDesk | null;
   avatar_id: AvatarCode;
   editorial_rank: string;
   total_score: number;
