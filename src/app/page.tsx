@@ -4,13 +4,13 @@ import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Newspaper, ShieldAlert } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { AvatarPortrait } from '@/components/AvatarPortrait';
-import type { AvatarCode, GenderDesk, ProfileRow } from '@/types/database';
 import { signInWithIdentifier } from '@/lib/auth';
+import { saveRecovery } from '@/lib/recoveryClient';
+import { RecoveryFields } from '@/components/RecoveryFields';
+import { ForgotPassword } from '@/components/ForgotPassword';
 
 type AuthMode = 'login' | 'register';
 
-const AVATAR_OPTIONS: readonly AvatarCode[] = ['M1', 'M2', 'M3', 'F1', 'F2', 'F3'] as const;
 const USERNAME_PATTERN = /^[a-z0-9_]{3,20}$/;
 
 export default function AuthPage() {
@@ -26,8 +26,9 @@ export default function AuthPage() {
   const [username, setUsername] = useState<string>('');
   const [email, setEmail] = useState<string>('');
   const [confirmPassword, setConfirmPassword] = useState<string>('');
-  const [gender, setGender] = useState<GenderDesk>('Female');
-  const [avatarId, setAvatarId] = useState<AvatarCode>('F1');
+  const [recoveryQuestionId, setRecoveryQuestionId] = useState<string>('');
+  const [recoveryAnswer, setRecoveryAnswer] = useState<string>('');
+  const [showForgot, setShowForgot] = useState<boolean>(false);
 
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
@@ -67,8 +68,8 @@ export default function AuthPage() {
       return;
     }
 
-    if (password.length < 6) {
-      setErrorMsg('Game password must be at least 6 characters.');
+    if (password.length < 8 || password.length > 72) {
+      setErrorMsg('Game password must be 8 to 72 characters.');
       return;
     }
 
@@ -77,14 +78,17 @@ export default function AuthPage() {
       return;
     }
 
+    if (!recoveryQuestionId || !recoveryAnswer.trim()) {
+      setErrorMsg('Please choose a recovery question and enter your answer.');
+      return;
+    }
+
     setLoading(true);
 
     // Check username availability before creating auth user
-    const { data: existingProfile, error: checkError } = await supabase
-      .from('profiles')
-      .select('id')
-      .eq('username', cleanUsername)
-      .maybeSingle<Pick<ProfileRow, 'id'>>();
+    const { data: available, error: checkError } = await supabase.rpc('username_available', {
+      u: cleanUsername,
+    });
 
     if (checkError) {
       setErrorMsg(`Database error: ${checkError.message}`);
@@ -92,8 +96,8 @@ export default function AuthPage() {
       return;
     }
 
-    if (existingProfile) {
-      setErrorMsg(`@${cleanUsername} is already claimed by another reporter.`);
+    if (!available) {
+      setErrorMsg('Username already taken.');
       setLoading(false);
       return;
     }
@@ -105,8 +109,7 @@ export default function AuthPage() {
         data: {
           full_name: trimmedFullName,
           username: cleanUsername,
-          gender,
-          avatar_id: avatarId,
+          avatar_id: 'M1',
         },
       },
     });
@@ -117,13 +120,13 @@ export default function AuthPage() {
       return;
     }
 
-    router.push('/newsroom');
-  }
+    const saved = await saveRecovery(recoveryQuestionId, recoveryAnswer);
+    if (!saved.ok) {
+      // Account exists and is signed in; recovery can be set again later from the profile page.
+      console.error('Could not save recovery question:', saved.error);
+    }
 
-  function handleGenderChange(e: ChangeEvent<HTMLSelectElement>): void {
-    const nextGender = e.target.value as GenderDesk;
-    setGender(nextGender);
-    setAvatarId(nextGender === 'Male' ? 'M1' : 'F1');
+    router.push('/newsroom');
   }
 
   return (
@@ -176,7 +179,9 @@ export default function AuthPage() {
             </div>
           )}
 
-          {mode === 'login' ? (
+          {mode === 'login' && showForgot ? (
+            <ForgotPassword onBack={() => setShowForgot(false)} />
+          ) : mode === 'login' ? (
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
                 <label
@@ -213,6 +218,17 @@ export default function AuthPage() {
                   className="w-full p-2.5 bg-white border-2 border-[#101311] text-sm font-mono"
                 />
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg('');
+                  setShowForgot(true);
+                }}
+                className="block text-xs font-mono underline text-[#932A13]"
+              >
+                Forgot password?
+              </button>
 
               <button
                 type="submit"
@@ -299,7 +315,7 @@ export default function AuthPage() {
                     required
                     value={password}
                     onChange={(e: ChangeEvent<HTMLInputElement>) => setPassword(e.target.value)}
-                    placeholder="Min. 6 characters"
+                    placeholder="8–72 characters"
                     className="w-full p-2 bg-white border-2 border-[#101311] text-xs font-mono"
                   />
                 </div>
@@ -324,43 +340,14 @@ export default function AuthPage() {
                 </div>
               </div>
 
-              {/* Press ID Gender & Portrait */}
-              <div className="pt-1">
-                <div className="flex items-center justify-between mb-1.5">
-                  <label
-                    htmlFor="reg-gender"
-                    className="font-mono text-xs font-bold uppercase"
-                  >
-                    Press ID Portrait &amp; Desk
-                  </label>
-                  <select
-                    id="reg-gender"
-                    value={gender}
-                    onChange={handleGenderChange}
-                    className="px-2 py-1 bg-white border-2 border-[#101311] text-xs font-mono"
-                  >
-                    <option value="Female">Female Desk</option>
-                    <option value="Male">Male Desk</option>
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-6 gap-2">
-                  {AVATAR_OPTIONS.map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setAvatarId(id)}
-                      className={`p-1 border-2 flex items-center justify-center ${
-                        avatarId === id
-                          ? 'border-[#932A13] bg-[#EAE2D0]'
-                          : 'border-[#101311] bg-white opacity-75 hover:opacity-100'
-                      }`}
-                    >
-                      <AvatarPortrait avatarId={id} size="sm" />
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <RecoveryFields
+                questionId={recoveryQuestionId}
+                answer={recoveryAnswer}
+                onChange={({ questionId, answer }) => {
+                  setRecoveryQuestionId(questionId);
+                  setRecoveryAnswer(answer);
+                }}
+              />
 
               <button
                 type="submit"
