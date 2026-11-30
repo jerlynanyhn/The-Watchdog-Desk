@@ -6,6 +6,7 @@ import { Newspaper, ShieldAlert } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { AvatarPortrait } from '@/components/AvatarPortrait';
 import type { AvatarCode, GenderDesk, ProfileRow } from '@/types/database';
+import { signInWithIdentifier } from '@/lib/auth';
 
 type AuthMode = 'login' | 'register';
 
@@ -37,33 +38,10 @@ export default function AuthPage() {
     setLoading(true);
 
     const normalizedIdentifier = identifier.trim().toLowerCase();
-    let resolvedEmail = normalizedIdentifier;
+    const result = await signInWithIdentifier(normalizedIdentifier.replace(/^@/, ''), password);
 
-    if (!normalizedIdentifier.includes('@')) {
-      const cleanUsername = normalizedIdentifier.replace(/^@/, '');
-
-      const { data: profileData, error: lookupError } = await supabase
-        .from('profiles')
-        .select('email')
-        .eq('username', cleanUsername)
-        .maybeSingle<Pick<ProfileRow, 'email'>>();
-
-      if (lookupError || !profileData?.email) {
-        setErrorMsg('Username not found. Check spelling or sign in using your email.');
-        setLoading(false);
-        return;
-      }
-
-      resolvedEmail = profileData.email.trim().toLowerCase();
-    }
-
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email: resolvedEmail,
-      password,
-    });
-
-    if (signInError) {
-      setErrorMsg(signInError.message);
+    if (!result.ok) {
+      setErrorMsg(result.error);
       setLoading(false);
       return;
     }
