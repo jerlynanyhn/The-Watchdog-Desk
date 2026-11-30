@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import type { ProfileRow } from '@/types/database';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, BookOpen, CheckCircle2, Clock, Sparkles, XCircle } from 'lucide-react';
@@ -19,12 +20,54 @@ interface WordEntry {
   category: string;
 }
 
+interface GlossaryProgressRow {
+  word_id: string;
+  mastery_tier: 'new' | 'familiar' | 'mastered';
+  next_review_at: string | null;
+}
+
+interface EditionData {
+  category: string;
+  paragraphs: ParagraphData[];
+}
+
+interface ParagraphData {
+  blanks?: VocabularyItem[];
+  targets?: VocabularyItem[];
+}
+
+interface VocabularyItem {
+  wordId: string;
+  answer: string;
+  phonetic?: string;
+  partOfSpeech?: string;
+  definition: string;
+  synonyms?: string[];
+  example: string;
+}
+
 export default function GlossaryPage() {
   const router = useRouter();
   const [userId, setUserId] = useState<string | null>(null);
-  const [profile, setProfile] = useState<any>(null);
-  const [progressMap, setProgressMap] = useState<Record<string, any>>({});
-  const [allWords, setAllWords] = useState<WordEntry[]>([]);
+  const [profile, setProfile] = useState<ProfileRow | null>(null);
+  const [progressMap, setProgressMap] = useState<Record<string, GlossaryProgressRow>>({});
+
+  const allWords: WordEntry[] = Object.values(editionsData as Record<string, EditionData>).flatMap(
+    (ed) =>
+      ed.paragraphs.flatMap((p) =>
+        (p.blanks || p.targets || []).map((item) => ({
+          wordId: item.wordId,
+          answer: item.answer,
+          phonetic: item.phonetic || '',
+          partOfSpeech: item.partOfSpeech || 'Term',
+          definition: item.definition,
+          synonyms: item.synonyms || [],
+          example: item.example,
+          category: ed.category,
+        }))
+      )
+  );
+
   const [filterTier, setFilterTier] = useState<'all' | 'new' | 'familiar' | 'mastered'>('all');
 
   // Quick Practice Drill state
@@ -33,41 +76,24 @@ export default function GlossaryPage() {
   const [drillFeedback, setDrillFeedback] = useState<string>('');
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    // Flatten all words from editions.json
-    const extracted: WordEntry[] = [];
-    Object.values(editionsData as any).forEach((ed: any) => {
-      ed.paragraphs.forEach((p: any) => {
-        const items = p.blanks || p.targets || [];
-        items.forEach((item: any) => {
-          extracted.push({
-            wordId: item.wordId,
-            answer: item.answer,
-            phonetic: item.phonetic || '',
-            partOfSpeech: item.partOfSpeech || 'Term',
-            definition: item.definition,
-            synonyms: item.synonyms || [],
-            example: item.example,
-            category: ed.category,
-          });
-        });
-      });
-    });
-    setAllWords(extracted);
-    loadGlossaryData();
-  }, []);
-
-  async function loadGlossaryData() {
+  const loadGlossaryData = useCallback(async () => {
     const {
       data: { user },
     } = await supabase.auth.getUser();
+
     if (!user) {
       router.push('/');
       return;
     }
+
     setUserId(user.id);
 
-    const { data: prof } = await supabase.from('profiles').select('*').eq('id', user.id).single();
+    const { data: prof } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', user.id)
+      .single();
+
     if (prof) setProfile(prof);
 
     const { data: rows } = await supabase
@@ -75,14 +101,23 @@ export default function GlossaryPage() {
       .select('*')
       .eq('user_id', user.id);
 
-    const map: Record<string, any> = {};
+    const map: Record<string, GlossaryProgressRow> = {};
+
     (rows || []).forEach((r) => {
       map[r.word_id] = r;
     });
+
     setProgressMap(map);
     setLoading(false);
-  }
+  }, [router]);
 
+  useEffect(() => {
+    async function initializeGlossary() {
+      await loadGlossaryData();
+    }
+
+    void initializeGlossary();
+  }, [loadGlossaryData]);
   function startQuickDrill(word: WordEntry) {
     // Pick 3 random distractor definitions from other words
     const others = allWords
@@ -127,8 +162,8 @@ export default function GlossaryPage() {
       );
     }
 
-    const nextReview = new Date(Date.now() + 15 * 60000).toISOString(); // 15-min anti-spam cooldown
-
+    const nextReview = new Date(new Date().getTime() + 15 * 60000).toISOString();
+    
     await supabase
       .from('glossary_progress')
       .update({
@@ -227,7 +262,7 @@ export default function GlossaryPage() {
                 const prog = progressMap[word.wordId];
                 const tier = prog?.mastery_tier || 'new';
                 const cooldownLeftMs = prog?.next_review_at
-                  ? new Date(prog.next_review_at).getTime() - Date.now()
+                  ? new Date(prog.next_review_at).getTime() - new Date().getTime()
                   : 0;
                 const onCooldown = cooldownLeftMs > 0;
                 const minsLeft = Math.ceil(cooldownLeftMs / 60000);
@@ -263,8 +298,8 @@ export default function GlossaryPage() {
                         {word.definition}
                       </p>
                       <p className="text-[11px] italic text-[#2C251E] mt-2 bg-[#F7F3EA] p-2 border-l-2 border-[#101311]">
-                        "{word.example}"
-                      </p>
+                          &quot;{word.example}&quot;
+                      </p>    
                     </div>
 
                     <div className="mt-4 pt-3 border-t border-gray-200">
