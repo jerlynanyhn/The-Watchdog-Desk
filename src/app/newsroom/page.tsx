@@ -30,6 +30,13 @@ interface EditionItem {
   headline: string;
 }
 
+interface NewsroomNotification {
+  id: string;
+  message: string;
+  type: string;
+  is_read: boolean;
+}
+
 const EDITIONS_MAP = editionsData as Record<string, EditionItem>;
 
 const CATEGORY_META = [
@@ -54,15 +61,13 @@ export default function NewsroomPage() {
   const router = useRouter();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [currentLives, setCurrentLives] = useState(5);
-  const [notifications, setNotifications] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<NewsroomNotification[]>([]);
   const [showNotifs, setShowNotifs] = useState(false);
   const [showHowToPlay, setShowHowToPlay] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    loadNewsroom();
-  }, []);
 
+useEffect(() => {
   async function loadNewsroom() {
     const {
       data: { user },
@@ -80,17 +85,18 @@ export default function NewsroomPage() {
       .single();
 
     if (prof) {
-      const { currentLives: computed, justRefilled } = computeCurrentLives(
+      const { currentLives: computed, justRefilled, newUpdatedAt } = computeCurrentLives(
         prof.lives_count,
         prof.lives_updated_at
       );
+
       setCurrentLives(computed);
       setProfile(prof);
 
       if (computed !== prof.lives_count) {
         await supabase
           .from('profiles')
-          .update({ lives_count: computed, lives_updated_at: new Date().toISOString() })
+          .update({ lives_count: computed, lives_updated_at: newUpdatedAt })
           .eq('id', user.id);
 
         if (justRefilled) {
@@ -113,6 +119,9 @@ export default function NewsroomPage() {
     setNotifications(notifs || []);
     setLoading(false);
   }
+
+  void loadNewsroom();
+}, [router]);
 
   async function handleLogout() {
     await supabase.auth.signOut();
