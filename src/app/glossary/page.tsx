@@ -118,6 +118,7 @@ export default function GlossaryPage() {
 
     void initializeGlossary();
   }, [loadGlossaryData]);
+
   function startQuickDrill(word: WordEntry) {
     // Pick 3 random distractor definitions from other words
     const others = allWords
@@ -134,53 +135,71 @@ export default function GlossaryPage() {
 
   async function handleDrillAnswer(selectedDef: string) {
     if (!drillWord || !userId || !profile) return;
+
     const record = progressMap[drillWord.wordId];
     const currentTier = record?.mastery_tier || 'new';
     const isCorrect = selectedDef === drillWord.definition;
 
+    // Cooldown: a Familiar word cannot be drilled again until its time is up
+    const notDue =
+      currentTier === 'familiar' &&
+      record?.next_review_at &&
+      new Date(record.next_review_at).getTime() > Date.now();
+    if (notDue) {
+      setDrillFeedback('This word is on cooldown. Come back when it shows "Due now".');
+      return;
+    }
+
     let nextTier = currentTier;
     let bonusPts = 0;
+    let nextReview = new Date().toISOString();
 
     if (isCorrect) {
       if (currentTier === 'new') {
         nextTier = 'familiar';
-        bonusPts = 25;
+        bonusPts = 15;
+        nextReview = new Date(Date.now() + 15 * 60000).toISOString();
       } else if (currentTier === 'familiar') {
         nextTier = 'mastered';
-        bonusPts = 50;
-      } else {
-        bonusPts = 10;
-      }
+        bonusPts = 25;
+      } // mastered: stays mastered, 0 pts
       setDrillFeedback(
-        `Correct! "${drillWord.answer}" promoted to ${nextTier.toUpperCase()} (+${bonusPts} pts). Next review unlocked in 15 mins.`
+        bonusPts > 0
+          ? `Correct! "${drillWord.answer}" is now ${nextTier.toUpperCase()} (+${bonusPts} pts).`
+          : `Correct! "${drillWord.answer}" stays MASTERED (no extra points).`
       );
     } else {
-      // Spaced-repetition demotion rule on failure
-      nextTier = currentTier === 'mastered' ? 'familiar' : 'new';
+      if (currentTier === 'mastered') {
+        nextTier = 'familiar';
+        nextReview = new Date(Date.now() + 15 * 60000).toISOString();
+      } else if (currentTier === 'familiar') {
+        nextReview = new Date(Date.now() + 15 * 60000).toISOString();
+      }
       setDrillFeedback(
-        `Incorrect. "${drillWord.answer}" means: "${drillWord.definition}". Tier adjusted to ${nextTier.toUpperCase()}.`
+        `Incorrect. "${drillWord.answer}" means: "${drillWord.definition}". Tier is now ${nextTier.toUpperCase()}.`
       );
     }
 
-    const nextReview = new Date(new Date().getTime() + 15 * 60000).toISOString();
-    
     await supabase
       .from('glossary_progress')
       .update({
         mastery_tier: nextTier,
         next_review_at: nextReview,
+        last_reviewed_at: new Date().toISOString(),
       })
       .eq('user_id', userId)
       .eq('word_id', drillWord.wordId);
 
     if (bonusPts > 0) {
-      const newTotal = profile.total_score + bonusPts;
+      const { data: fresh } = await supabase
+        .from('profiles')
+        .select('total_score')
+        .eq('id', userId)
+        .single();
+      const newTotal = (fresh?.total_score ?? profile.total_score) + bonusPts;
       await supabase
         .from('profiles')
-        .update({
-          total_score: newTotal,
-          editorial_rank: calculateRank(newTotal),
-        })
+        .update({ total_score: newTotal, editorial_rank: calculateRank(newTotal) })
         .eq('id', userId);
     }
 
@@ -298,8 +317,8 @@ export default function GlossaryPage() {
                         {word.definition}
                       </p>
                       <p className="text-[11px] italic text-[#2C251E] mt-2 bg-[#F7F3EA] p-2 border-l-2 border-[#101311]">
-                          &quot;{word.example}&quot;
-                      </p>    
+                        &quot;{word.example}&quot;
+                      </p>
                     </div>
 
                     <div className="mt-4 pt-3 border-t border-gray-200">
