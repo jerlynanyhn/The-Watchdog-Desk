@@ -1,16 +1,9 @@
-
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import {
-  BookOpen,
-  CheckCircle2,
-  Clock,
-  Sparkles,
-  XCircle,
-} from 'lucide-react';
+import { Bell, CheckCircle2, HelpCircle, User, XCircle } from 'lucide-react';
 import editionsData from '@/data/editions.json';
 import { supabase } from '@/lib/supabase';
 import { calculateRank } from '@/lib/gameRules';
@@ -61,6 +54,15 @@ interface EditionData {
 
 type FilterTier = 'all' | 'new' | 'familiar' | 'mastered';
 
+const TICKER_ITEMS = [
+  'STOP THE PRESSES',
+  'CHECK THE SPELLING TWICE',
+  '120 SECONDS TO PRINT',
+  'CLEAR COPY ONLY',
+  'ACCURACY HAS NO TYPOS',
+  'FACT-CHECK',
+];
+
 export default function GlossaryPage() {
   const router = useRouter();
 
@@ -72,6 +74,7 @@ export default function GlossaryPage() {
   const [drillWord, setDrillWord] = useState<WordEntry | null>(null);
   const [drillOptions, setDrillOptions] = useState<string[]>([]);
   const [drillFeedback, setDrillFeedback] = useState('');
+  const [drillNotice, setDrillNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
 
@@ -140,24 +143,58 @@ export default function GlossaryPage() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setCurrentTime(new Date().getTime());
+      void loadGlossaryData();
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+  }, [loadGlossaryData]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setCurrentTime(Date.now());
     }, 0);
 
     return () => window.clearTimeout(timer);
   }, [progressMap]);
 
-  function startQuickDrill(word: WordEntry) {
-    const others = allWords
-      .filter((item) => item.wordId !== word.wordId)
+  async function handleLogout() {
+    await supabase.auth.signOut();
+    router.push('/');
+  }
+
+  function startQuickDrill() {
+    setDrillNotice('');
+    const now = Date.now();
+    setCurrentTime(now);
+
+    const unlockedList = allWords.filter((word) => Boolean(progressMap[word.wordId]));
+    const readyWords = unlockedList.filter((word) => {
+      const nextReview = progressMap[word.wordId]?.next_review_at;
+      if (!nextReview) return true;
+      return new Date(nextReview).getTime() <= now;
+    });
+
+    if (readyWords.length === 0) {
+      setDrillNotice(
+        unlockedList.length === 0
+          ? 'Unlock words in the Newsroom first to run a Quick Practice Drill.'
+          : 'All unlocked words are currently in their 15-minute review cooldown.'
+      );
+      return;
+    }
+
+    const chosen = readyWords[Math.floor(Math.random() * readyWords.length)];
+    const distractors = allWords
+      .filter((item) => item.wordId !== chosen.wordId)
       .sort(() => 0.5 - Math.random())
       .slice(0, 3)
       .map((item) => item.definition);
 
-    const choices = [word.definition, ...others].sort(
+    const choices = [chosen.definition, ...distractors].sort(
       () => 0.5 - Math.random()
     );
 
-    setDrillWord(word);
+    setDrillWord(chosen);
     setDrillOptions(choices);
     setDrillFeedback('');
   }
@@ -194,7 +231,6 @@ export default function GlossaryPage() {
       );
     }
 
-    // eslint-disable-next-line react-hooks/purity
     const nextReview = new Date(Date.now() + 15 * 60000).toISOString();
 
     await supabase
@@ -240,148 +276,168 @@ export default function GlossaryPage() {
     return progressMap[word.wordId]?.mastery_tier === filterTier;
   });
 
-  const filterOptions: FilterTier[] = [
-    'all',
-    'new',
-    'familiar',
-    'mastered',
-  ];
+  const filterOptions: FilterTier[] = ['all', 'new', 'familiar', 'mastered'];
+  const formattedDate = new Date()
+    .toLocaleDateString('en-US', {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+    })
+    .toUpperCase();
 
   return (
     <main className="min-h-screen px-3 py-5 md:px-8 md:py-8 text-[#171713]">
-      <div className="max-w-7xl mx-auto bg-[#F4EEDF] border border-[#33291F] shadow-[8px_8px_0px_rgba(0,0,0,0.45)]">
+      <div className="max-w-6xl mx-auto bg-[#F4EEDF] border-2 border-[#29231C] shadow-[6px_6px_0px_rgba(0,0,0,0.35)]">
+        {/* Top date & Log Out row */}
+        <div className="px-5 md:px-8 pt-4 pb-2 flex items-center justify-between gap-4">
+          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#5C5246]">
+            {formattedDate}
+          </span>
 
-        {/* Newspaper masthead */}
-        <header className="px-5 md:px-9 pt-5">
-          <div className="border-y-[3px] border-[#211C17] py-4 text-center">
-            <p className="font-serif text-[10px] md:text-xs uppercase tracking-[0.35em] mb-2 text-[#65594A]">
-              The Watchdog Desk • Campus Press
-            </p>
+          <button
+            onClick={handleLogout}
+            className="px-3 py-1 bg-[#FAF7EF] border border-[#29231C] text-[10px] font-mono uppercase tracking-wider hover:bg-[#E4DAC5] transition"
+          >
+            Log Out
+          </button>
+        </div>
 
-            <h1 className="font-serif font-black text-4xl sm:text-5xl md:text-7xl leading-none tracking-tight">
-              The Boolean Bulletin
-            </h1>
-
-            <div className="mt-3 flex flex-wrap justify-center items-center gap-x-3 gap-y-1 text-[9px] md:text-[10px] uppercase tracking-[0.18em] font-mono text-[#65594A]">
-              <span>Campus News</span>
-              <span>✦</span>
-              <span>Words That Matter</span>
-              <span>✦</span>
-              <span>Stories That Shape</span>
-            </div>
-          </div>
+        {/* Masthead */}
+        <header className="px-5 md:px-8 pt-1 pb-4 text-center">
+          <p className="font-serif italic text-xs text-[#5C5246] mb-1">
+            The Watchdog Desk • Metro Malinam
+          </p>
+          <h1 className="font-serif font-black text-4xl sm:text-5xl md:text-6xl tracking-tight text-[#171713]">
+            The Boolean Bulletin
+          </h1>
         </header>
 
-        {/* Newspaper navigation */}
-        <nav className="mx-5 md:mx-9 mt-4 border-y border-[#33291F] py-2 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1">
+        {/* Newsroom ticker strip */}
+        <div className="mx-5 md:mx-8 border-t-2 border-[#29231C] py-1.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[9px] font-mono uppercase tracking-[0.14em] text-[#4B4237]">
+          {TICKER_ITEMS.map((item, idx) => (
+            <span key={item} className="inline-flex items-center gap-3">
+              {idx > 0 && <span className="text-[#932A13]">✦</span>}
+              <span>{item}</span>
+            </span>
+          ))}
+        </div>
+
+        {/* Navigation bar */}
+        <nav className="mx-5 md:mx-8 border-y-2 border-[#29231C] py-1.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1">
             <Link
               href="/newsroom"
-              className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider hover:bg-[#E4DAC5] transition"
+              className="px-3 py-1.5 text-[10px] font-mono font-bold uppercase tracking-wider hover:bg-[#E4DAC5] transition"
             >
-              Newsroom
+              NEWSROOM
             </Link>
 
-            <span className="px-3 py-2 bg-[#29231C] text-[#F4EEDF] text-[10px] font-bold uppercase tracking-wider">
-              Glossary
+            <span className="px-3 py-1.5 bg-[#29231C] text-[#F4EEDF] text-[10px] font-mono font-bold uppercase tracking-wider">
+              GLOSSARY
             </span>
 
             <Link
               href="/leaderboard"
-              className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider hover:bg-[#E4DAC5] transition"
+              className="px-3 py-1.5 text-[10px] font-mono font-bold uppercase tracking-wider hover:bg-[#E4DAC5] transition"
             >
-              Leaderboard & Duels
+              LEADERBOARD &amp; DUELS
             </Link>
           </div>
 
-          <Link
-            href="/profile"
-            className="text-[10px] font-bold uppercase tracking-wider px-3 py-2 hover:bg-[#E4DAC5] transition"
-          >
-            Press ID
-          </Link>
+          <div className="flex items-center gap-1.5">
+            <Link
+              href="/newsroom"
+              className="p-1.5 border border-[#29231C] bg-[#FAF7EF] hover:bg-[#E4DAC5] transition"
+              aria-label="Newsroom Alerts"
+              title="Newsroom Alerts"
+            >
+              <Bell className="w-3.5 h-3.5" />
+            </Link>
+            <Link
+              href="/newsroom"
+              className="p-1.5 border border-[#29231C] bg-[#FAF7EF] hover:bg-[#E4DAC5] transition"
+              aria-label="Newsroom Guide"
+              title="Newsroom Guide"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+            </Link>
+            <Link
+              href="/profile"
+              className="p-1.5 border border-[#29231C] bg-[#FAF7EF] hover:bg-[#E4DAC5] transition"
+              aria-label="Press ID Card"
+              title="Press ID Card"
+            >
+              <User className="w-3.5 h-3.5" />
+            </Link>
+          </div>
         </nav>
 
-        {/* Glossary introduction */}
-        <section className="px-5 md:px-9 pt-7 pb-4">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b-2 border-[#29231C] pb-3">
-            <div>
-              <p className="font-mono text-[9px] uppercase tracking-[0.25em] text-[#932A13] mb-1">
-                The Language Desk • Reference Archive
-              </p>
-
-              <h2 className="font-serif text-3xl md:text-4xl font-black">
-                Press Glossary
-              </h2>
-
-              <p className="font-mono text-[10px] text-[#65594A] mt-2">
-                Spaced-Repetition Lexicon • {unlockedWords.length} / {allWords.length} Words Unlocked
-              </p>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
+        {/* Filter tabs & Quick Practice Drill toolbar */}
+        <section className="px-5 md:px-8 pt-5 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
               {filterOptions.map((tier) => (
                 <button
                   key={tier}
                   onClick={() => setFilterTier(tier)}
-                  className={`px-3 py-2 uppercase font-mono text-[10px] font-bold border border-[#29231C] transition ${
+                  className={`px-3 py-1.5 uppercase font-mono text-[10px] font-bold border border-[#29231C] transition ${
                     filterTier === tier
                       ? 'bg-[#29231C] text-[#F4EEDF]'
-                      : 'bg-[#F8F4E9] hover:bg-[#E4DAC5]'
+                      : 'bg-[#FAF7EF] text-[#171713] hover:bg-[#E4DAC5]'
                   }`}
                 >
-                  {tier === 'all' ? 'All' : tier}
+                  {tier === 'all' ? 'ALL' : tier.toUpperCase()}
                 </button>
               ))}
             </div>
+
+            <button
+              onClick={startQuickDrill}
+              className="px-3.5 py-1.5 bg-[#932A13] text-[#F4EEDF] border border-[#29231C] font-mono text-[10px] font-bold uppercase tracking-wider hover:bg-[#29231C] transition"
+            >
+              [ QUICK PRACTICE DRILL ]
+            </button>
           </div>
+
+          {drillNotice && (
+            <p className="mt-2.5 font-mono text-[11px] text-[#932A13]">
+              {drillNotice}
+            </p>
+          )}
         </section>
 
-        {/* Glossary cards */}
-        <section className="px-5 md:px-9 pb-8">
-          {unlockedWords.length === 0 ? (
-            <div className="p-10 text-center border-2 border-dashed border-[#BFB29A] bg-[#F8F4E9]">
-              <BookOpen className="w-10 h-10 mx-auto text-[#932A13] mb-2" />
-
+        {/* Glossary word cards */}
+        <section className="px-5 md:px-8 pb-8">
+          {filteredWords.length === 0 ? (
+            <div className="p-10 text-center border border-[#BFB29A] bg-[#F8F4E9]">
               <h3 className="font-serif text-xl font-bold">
-                Your Lexicon Is Empty
+                {unlockedWords.length === 0
+                  ? 'No Words Unlocked Yet'
+                  : 'No Words in This Filter'}
               </h3>
-
-              <p className="text-xs text-[#65594A] mt-1">
-                Complete any edition on the Copy Desk to unlock its 6 vocabulary words here.
+              <p className="font-mono text-xs text-[#65594A] mt-1">
+                {unlockedWords.length === 0
+                  ? 'Complete an edition on the Copy Desk to add words to your glossary.'
+                  : 'Switch to ALL or another mastery tier to view unlocked entries.'}
               </p>
-
-              <Link
-                href="/newsroom"
-                className="inline-block mt-4 px-4 py-2 bg-[#29231C] text-[#F4EEDF] text-xs font-bold uppercase"
-              >
-                Go to Copy Desk →
-              </Link>
-            </div>
-          ) : filteredWords.length === 0 ? (
-            <div className="p-8 text-center border border-[#BFB29A] bg-[#F8F4E9]">
-              <BookOpen className="w-8 h-8 mx-auto text-[#932A13] mb-2" />
-
-              <h3 className="font-serif text-lg font-bold">
-                No Words in This Category
-              </h3>
-
-              <p className="text-xs text-[#65594A] mt-1">
-                Try selecting another mastery filter.
-              </p>
+              {unlockedWords.length === 0 && (
+                <Link
+                  href="/newsroom"
+                  className="inline-block mt-4 px-4 py-2 bg-[#29231C] text-[#F4EEDF] font-mono text-[10px] font-bold uppercase tracking-wider"
+                >
+                  Go to Newsroom →
+                </Link>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {filteredWords.map((word) => {
                 const progress = progressMap[word.wordId];
-                const tier = progress?.mastery_tier || 'new';
-
-                const cooldownLeftMs = progress?.next_review_at && currentTime > 0
-                  ? new Date(progress.next_review_at).getTime() - currentTime
-                  : 0;
-
-                const onCooldown = cooldownLeftMs > 0;
-                const minsLeft = Math.ceil(cooldownLeftMs / 60000);
+                const cooldownLeftMs =
+                  progress?.next_review_at && currentTime > 0
+                    ? new Date(progress.next_review_at).getTime() - currentTime
+                    : 0;
 
                 return (
                   <article
@@ -389,69 +445,23 @@ export default function GlossaryPage() {
                     className="p-4 bg-[#F8F4E9] border border-[#BFB29A] flex flex-col justify-between"
                   >
                     <div>
-                      <div className="flex justify-between items-start gap-2">
-                        <span className="font-mono text-[9px] uppercase tracking-wider text-[#65594A]">
-                          {word.category}
-                        </span>
-
-                        <span
-                          className={`px-2 py-1 font-mono text-[9px] font-bold uppercase border border-[#BFB29A] ${
-                            tier === 'mastered'
-                              ? 'bg-[#1E4D3B] text-white'
-                              : tier === 'familiar'
-                                ? 'bg-[#EAE2D0] text-[#29231C]'
-                                : 'bg-[#932A13] text-white'
-                          }`}
-                        >
-                          {tier}
-                        </span>
-                      </div>
-
-                      <h3 className="font-serif text-2xl font-black mt-3">
+                      <h2 className="font-serif font-black text-xl text-[#171713] pb-2 border-b-2 border-[#29231C]">
                         {word.answer}
-                      </h3>
+                      </h2>
 
-                      {word.phonetic && (
-                        <p className="font-mono text-xs text-[#8B7C66] mt-1">
-                          {word.phonetic}
-                        </p>
-                      )}
-
-                      <p className="font-mono text-[10px] uppercase text-[#932A13] mt-2">
-                        {word.partOfSpeech}
-                      </p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-[10px] text-[#65594A]">
+                        {word.phonetic && <span>{word.phonetic}</span>}
+                        <span>[{word.partOfSpeech}]</span>
+                        {cooldownLeftMs > 0 && (
+                          <span className="text-[#932A13]">
+                            • {Math.ceil(cooldownLeftMs / 60000)}m
+                          </span>
+                        )}
+                      </div>
 
                       <p className="text-xs text-[#29231C] mt-3 leading-relaxed">
                         {word.definition}
                       </p>
-
-                      <p className="text-[11px] italic text-[#65594A] mt-3 bg-[#EEE7D8] p-2 border-l-2 border-[#932A13]">
-                        &quot;{word.example}&quot;
-                      </p>
-                    </div>
-
-                    <div className="mt-4 pt-3 border-t border-[#D2C6AF]">
-                      <button
-                        disabled={onCooldown}
-                        onClick={() => startQuickDrill(word)}
-                        className={`w-full py-2.5 text-[10px] font-bold uppercase tracking-wider border border-[#29231C] flex items-center justify-center gap-1.5 transition ${
-                          onCooldown
-                            ? 'bg-[#E5DED1] text-[#8B7C66] cursor-not-allowed'
-                            : 'bg-[#932A13] text-[#F4EEDF] hover:bg-[#29231C]'
-                        }`}
-                      >
-                        {onCooldown ? (
-                          <>
-                            <Clock className="w-3.5 h-3.5" />
-                            Cooldown ({minsLeft}m)
-                          </>
-                        ) : (
-                          <>
-                            <Sparkles className="w-3.5 h-3.5" />
-                            Quick Practice Drill
-                          </>
-                        )}
-                      </button>
                     </div>
                   </article>
                 );
@@ -459,17 +469,6 @@ export default function GlossaryPage() {
             </div>
           )}
         </section>
-
-        {/* Newspaper footer */}
-        <footer className="mx-5 md:mx-9 border-t-2 border-[#29231C] py-4 flex flex-col sm:flex-row justify-between items-center gap-2 text-center sm:text-left">
-          <p className="font-serif text-xs italic text-[#65594A]">
-            The Boolean Bulletin — Words That Matter.
-          </p>
-
-          <p className="font-mono text-[9px] uppercase tracking-[0.15em] text-[#8B7C66]">
-            The Watchdog Desk • Digital Press Edition
-          </p>
-        </footer>
       </div>
 
       {/* Quick Practice Drill modal */}
@@ -478,7 +477,7 @@ export default function GlossaryPage() {
           <div className="max-w-lg w-full bg-[#F4EEDF] border-2 border-[#29231C] shadow-[8px_8px_0px_#29231C] p-6">
             <div className="flex justify-between items-center border-b-2 border-[#29231C] pb-3">
               <span className="font-mono text-xs font-bold uppercase tracking-wider text-[#932A13]">
-                Spaced-Repetition Verification
+                Quick Practice Drill
               </span>
 
               <button
@@ -490,12 +489,12 @@ export default function GlossaryPage() {
               </button>
             </div>
 
-            <h2 className="font-serif text-3xl font-black mt-3">
+            <h3 className="font-serif text-3xl font-black mt-3">
               {drillWord.answer}
-            </h2>
+            </h3>
 
             <p className="text-xs text-[#65594A] mt-1 mb-4">
-              Select the accurate editorial definition to advance mastery tier:
+              Select the accurate definition to advance mastery tier:
             </p>
 
             <div className="space-y-2">
