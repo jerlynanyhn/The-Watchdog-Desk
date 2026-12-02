@@ -6,12 +6,19 @@ import { Newspaper, ShieldAlert } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { signInWithIdentifier } from '@/lib/auth';
 import { saveRecovery } from '@/lib/recoveryClient';
-import { RecoveryFields } from '@/components/RecoveryFields';
 import { ForgotPassword } from '@/components/ForgotPassword';
 
 type AuthMode = 'login' | 'register';
 
 const USERNAME_PATTERN = /^[a-z0-9_]{3,20}$/;
+
+const RECOVERY_QUESTIONS = [
+  { id: 'pet', label: 'What was the name of your first pet?' },
+  { id: 'school', label: 'What elementary school did you attend?' },
+  { id: 'city', label: 'In what city were you born?' },
+  { id: 'street', label: 'What street did you grow up on?' },
+  { id: 'hero', label: 'Who was your childhood hero?' },
+];
 
 export default function AuthPage() {
   const router = useRouter();
@@ -132,43 +139,57 @@ export default function AuthPage() {
   return (
     <main className="min-h-screen bg-[#191410] text-[#101311] p-4 md:p-8 flex items-center justify-center">
       <div className="max-w-lg w-full bg-[#F2EDE1] border-4 border-[#101311] shadow-[10px_10px_0px_#101311]">
-        {/* Masthead Header */}
-        <div className="p-6 border-b-4 border-[#101311] bg-[#EAE2D0] text-center">
-          <p className="font-mono text-[11px] font-bold uppercase tracking-widest text-[#932A13]">
-            METRO MALINAM • COPY DESK PORTAL
-          </p>
-          <h1 className="font-serif text-3xl md:text-4xl font-black mt-1">THE WATCHDOG DESK</h1>
-          <p className="text-xs font-mono text-[#2C251E] mt-1">
-            Official Press Credential &amp; Editorial Verification Terminal
-          </p>
-        </div>
+        {/* Mode Toggle Tabs & Contextual Prompt */}
+        <div className="px-6 pt-6">
+          <div className="grid grid-cols-2 border-2 border-[#101311] shadow-[4px_4px_0px_#101311] font-mono text-xs font-bold uppercase">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setErrorMsg('');
+              }}
+              className={`py-3 px-2 flex items-center justify-center text-center border-r-2 border-[#101311] transition-colors ${
+                mode === 'login' ? 'bg-[#101311] text-[#F2EDE1]' : 'bg-white hover:bg-[#EAE2D0]'
+              }`}
+            >
+              Press Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('register');
+                setErrorMsg('');
+              }}
+              className={`py-3 px-2 flex items-center justify-center text-center transition-colors ${
+                mode === 'register' ? 'bg-[#101311] text-[#F2EDE1]' : 'bg-white hover:bg-[#EAE2D0]'
+              }`}
+            >
+              Issue New Press ID
+            </button>
+          </div>
 
-        {/* Mode Toggle Tabs */}
-        <div className="grid grid-cols-2 border-b-4 border-[#101311] font-mono text-xs font-bold uppercase">
-          <button
-            type="button"
-            onClick={() => {
-              setMode('login');
-              setErrorMsg('');
-            }}
-            className={`py-3 border-r-2 border-[#101311] ${
-              mode === 'login' ? 'bg-[#101311] text-[#F2EDE1]' : 'bg-white hover:bg-[#EAE2D0]'
-            }`}
-          >
-            Press Sign In
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('register');
-              setErrorMsg('');
-            }}
-            className={`py-3 ${
-              mode === 'register' ? 'bg-[#101311] text-[#F2EDE1]' : 'bg-white hover:bg-[#EAE2D0]'
-            }`}
-          >
-            Issue New Press ID
-          </button>
+          <div className="mt-5 pb-4 border-b-2 border-[#101311]">
+            {mode === 'login' ? (
+              <>
+                <h2 className="font-serif text-2xl md:text-[26px] font-black uppercase leading-tight tracking-tight">
+                  WELCOME BACK TO THE COPY DESK
+                </h2>
+                <p className="font-mono text-[11px] uppercase tracking-wide text-[#2C251E] mt-1.5 leading-relaxed">
+                  SIGN IN TO PICK UP YOUR EDITION AND BEAT THE PRINT DEADLINE
+                </p>
+              </>
+            ) : (
+              <>
+                <h2 className="font-serif text-2xl md:text-[26px] font-black uppercase leading-tight tracking-tight">
+                  APPLY FOR YOUR PRESS ID
+                </h2>
+                <p className="font-mono text-[11px] uppercase tracking-wide text-[#2C251E] mt-1.5 leading-relaxed">
+                  THE BOOLEAN BULLETIN HAS AN OPENING ON THE COPY DESK. ENTER YOUR DETAILS BELOW TO
+                  CLAIM YOUR PRESS PASS AND START YOUR SHIFT.
+                </p>
+              </>
+            )}
+          </div>
         </div>
 
         <div className="p-6">
@@ -196,7 +217,7 @@ export default function AuthPage() {
                   required
                   value={identifier}
                   onChange={(e: ChangeEvent<HTMLInputElement>) => setIdentifier(e.target.value)}
-                  placeholder="editor@gmail.com or jerlyn_ed"
+                  placeholder="Enter your email or @username"
                   className="w-full p-2.5 bg-white border-2 border-[#101311] text-sm font-mono"
                 />
               </div>
@@ -214,7 +235,7 @@ export default function AuthPage() {
                   required
                   value={password}
                   onChange={(e: ChangeEvent<HTMLInputElement>) => setPassword(e.target.value)}
-                  placeholder="••••••••"
+                  placeholder="Enter your game password"
                   className="w-full p-2.5 bg-white border-2 border-[#101311] text-sm font-mono"
                 />
               </div>
@@ -225,7 +246,7 @@ export default function AuthPage() {
                   setErrorMsg('');
                   setShowForgot(true);
                 }}
-                className="block text-xs font-mono underline text-[#932A13]"
+                className="block ml-auto text-xs font-mono underline text-[#932A13]"
               >
                 Forgot password?
               </button>
@@ -247,7 +268,7 @@ export default function AuthPage() {
                     htmlFor="reg-fullname"
                     className="block font-mono text-xs font-bold uppercase mb-1"
                   >
-                    Byline Full Name
+                     Full Name
                   </label>
                   <input
                     id="reg-fullname"
@@ -255,7 +276,7 @@ export default function AuthPage() {
                     required
                     value={fullName}
                     onChange={(e: ChangeEvent<HTMLInputElement>) => setFullName(e.target.value)}
-                    placeholder="Jerlyn Anyayahan"
+                    placeholder="Full Name"
                     className="w-full p-2 bg-white border-2 border-[#101311] text-xs font-mono"
                   />
                 </div>
@@ -274,7 +295,7 @@ export default function AuthPage() {
                     onChange={(e: ChangeEvent<HTMLInputElement>) =>
                       setUsername(e.target.value.toLowerCase())
                     }
-                    placeholder="jerlyn_ed"
+                    placeholder="E.g. @editor"
                     className="w-full p-2 bg-white border-2 border-[#101311] text-xs font-mono"
                   />
                 </div>
@@ -293,7 +314,7 @@ export default function AuthPage() {
                   required
                   value={email}
                   onChange={(e: ChangeEvent<HTMLInputElement>) => setEmail(e.target.value)}
-                  placeholder="editor@gmail.com"
+                  placeholder="editor123@example.com"
                   className="w-full p-2 bg-white border-2 border-[#101311] text-xs font-mono"
                 />
                 <p className="text-[10px] font-mono text-[#2C251E] mt-1">
@@ -340,14 +361,64 @@ export default function AuthPage() {
                 </div>
               </div>
 
-              <RecoveryFields
-                questionId={recoveryQuestionId}
-                answer={recoveryAnswer}
-                onChange={({ questionId, answer }) => {
-                  setRecoveryQuestionId(questionId);
-                  setRecoveryAnswer(answer);
-                }}
-              />
+              <div>
+                <div className="bg-[#EAE2D0] border-2 border-[#101311] shadow-[4px_4px_0px_#101311] p-3.5">
+                  {/* Top Header with Boxed REQUIRED on top-right */}
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <span className="font-mono text-xs font-bold uppercase text-[#101311]">
+                      Account Recovery Question
+                    </span>
+                    <span className="px-2 py-0.5 bg-[#932A13] text-white font-mono text-[10px] font-bold uppercase border-2 border-[#101311] shrink-0">
+                      Required
+                    </span>
+                  </div>
+
+                  <div className="space-y-4">
+                    {/* Boxed Dropdown */}
+                    <div className="border-2 border-[#101311] bg-white shadow-[2px_2px_0px_#101311]">
+                      <select
+                        id="recovery-question"
+                        aria-label="Select a security question"
+                        required
+                        value={recoveryQuestionId}
+                        onChange={(e: ChangeEvent<HTMLSelectElement>) =>
+                          setRecoveryQuestionId(e.target.value)
+                        }
+                        className="w-full p-2 bg-transparent text-xs font-mono focus:outline-none"
+                      >
+                        <option value="" disabled>
+                          Select a security question
+                        </option>
+                        {RECOVERY_QUESTIONS.map((q) => (
+                          <option key={q.id} value={q.id}>
+                            {q.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Boxed Input */}
+                    <div className="border-2 border-[#101311] bg-white shadow-[2px_2px_0px_#101311]">
+                      <input
+                        id="recovery-answer"
+                        aria-label="Recovery answer"
+                        type="text"
+                        required
+                        value={recoveryAnswer}
+                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                          setRecoveryAnswer(e.target.value)
+                        }
+                        placeholder="Recovery answer"
+                        className="w-full p-2 bg-transparent text-xs font-mono focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <p className="text-[10px] font-mono text-[#2C251E] mt-1.5 leading-snug">
+                  Password reset via email is unavailable. Please remember your security answer for account recovery.
+                </p>
+              </div>
 
               <button
                 type="submit"
