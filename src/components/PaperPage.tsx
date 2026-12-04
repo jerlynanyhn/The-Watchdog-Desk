@@ -22,11 +22,31 @@ function TickerRow() {
   );
 }
 
+// Dark ticker band, used at the bottom of the newsroom
+export function TickerBand() {
+  return (
+    <div className="ticker overflow-hidden bg-ink py-2.5 text-paper" aria-hidden>
+      <div className="ticker-track">
+        <TickerRow />
+        <TickerRow />
+      </div>
+    </div>
+  );
+}
+
+const MASTHEAD_SIZE = {
+  sm: 'text-3xl sm:text-5xl',
+  md: 'text-4xl sm:text-7xl',
+  lg: 'text-5xl sm:text-7xl lg:text-8xl',
+} as const;
+
 export function PaperPage({
   children,
   nav = true,
   compact = false,
   big = false,
+  ticker,
+  masthead,
   navActions,
   topRight,
 }: {
@@ -34,17 +54,19 @@ export function PaperPage({
   nav?: boolean;
   compact?: boolean;
   big?: boolean;
+  ticker?: boolean; // default: shown unless compact
+  masthead?: 'sm' | 'md' | 'lg'; // overrides compact/big
   navActions?: ReactNode;
   topRight?: ReactNode;
 }) {
   return (
     <div className="min-h-screen px-3 py-4 sm:px-6 sm:py-8">
-      <div className="relative mx-auto max-w-6xl">
+      <div className="relative mx-auto max-w-[1400px]">
         {/* stacked page edges, like the Figma */}
         <div aria-hidden className="absolute inset-0 translate-x-2 translate-y-1 border-2 border-ink bg-paper" />
         <div aria-hidden className="absolute inset-0 translate-x-1 translate-y-0.5 border-2 border-ink bg-paper" />
 
-        <div className="relative border-2 border-ink bg-paper px-4 pb-10 pt-4 sm:min-h-[calc(100vh-4rem)] sm:px-8 lg:px-12">
+        <div className="relative border-2 border-ink bg-paper px-4 pb-10 pt-4 sm:min-h-[calc(100vh-4rem)] sm:px-8 lg:px-10">
           <div className="flex items-center justify-between gap-3 pb-2">
             <TodayDate />
             {topRight ?? (nav ? <LogoutButton /> : null)}
@@ -56,18 +78,14 @@ export function PaperPage({
             </p>
             <p
               className={`font-masthead leading-tight ${
-                big
-                  ? 'text-5xl sm:text-7xl lg:text-8xl'
-                  : compact
-                    ? 'text-3xl sm:text-5xl'
-                    : 'text-5xl sm:text-7xl lg:text-8xl'
+                MASTHEAD_SIZE[masthead ?? (compact ? 'sm' : 'lg')]
               }`}
             >
               The Boolean Bulletin
             </p>
           </header>
 
-          {!compact && (
+          {(ticker ?? !compact) && (
             <div className="ticker overflow-hidden border-b border-ink py-1.5" aria-hidden>
               <div className="ticker-track">
                 <TickerRow />

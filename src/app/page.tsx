@@ -1,365 +1,76 @@
-'use client';
+import Link from 'next/link';
+import { PaperPage } from '@/components/PaperPage';
+import { SeniorEditor, type EditorName } from '@/components/SeniorEditor';
+import { btn } from '@/lib/ui';
 
-import { useState, type ChangeEvent, type FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
-import { Newspaper, ShieldAlert } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
-import { signInWithIdentifier } from '@/lib/auth';
-import { saveRecovery } from '@/lib/recoveryClient';
-import { RecoveryFields } from '@/components/RecoveryFields';
-import { ForgotPassword } from '@/components/ForgotPassword';
+const STEPS = [
+  { n: '01', title: 'Tap the word', text: 'Read the opening paragraph and tap the vocabulary word that fits each blank.' },
+  { n: '02', title: 'Proofread', text: 'Spot the misspelled words in the draft and pick the right spelling.' },
+  { n: '03', title: 'Type it in', text: 'Type the missing word to complete the story before the 120-second deadline expires.' },
+];
 
-type AuthMode = 'login' | 'register';
+const EDITORS: { name: EditorName; label: string }[] = [
+  { name: 'bald', label: 'Editorial desk' },
+  { name: 'glasses', label: 'Feature desk' },
+  { name: 'woman', label: 'Entertainment desk' },
+];
 
-const USERNAME_PATTERN = /^[a-z0-9_]{3,20}$/;
-
-export default function AuthPage() {
-  const router = useRouter();
-  const [mode, setMode] = useState<AuthMode>('login');
-
-  // Login state (accepts Email OR Username)
-  const [identifier, setIdentifier] = useState<string>('');
-  const [password, setPassword] = useState<string>('');
-
-  // Registration state
-  const [fullName, setFullName] = useState<string>('');
-  const [username, setUsername] = useState<string>('');
-  const [email, setEmail] = useState<string>('');
-  const [confirmPassword, setConfirmPassword] = useState<string>('');
-  const [recoveryQuestionId, setRecoveryQuestionId] = useState<string>('');
-  const [recoveryAnswer, setRecoveryAnswer] = useState<string>('');
-  const [showForgot, setShowForgot] = useState<boolean>(false);
-
-  const [errorMsg, setErrorMsg] = useState<string>('');
-  const [loading, setLoading] = useState<boolean>(false);
-
-  async function handleLogin(e: FormEvent<HTMLFormElement>): Promise<void> {
-    e.preventDefault();
-    setErrorMsg('');
-    setLoading(true);
-
-    const normalizedIdentifier = identifier.trim().toLowerCase();
-    const result = await signInWithIdentifier(normalizedIdentifier.replace(/^@/, ''), password);
-
-    if (!result.ok) {
-      setErrorMsg(result.error);
-      setLoading(false);
-      return;
-    }
-
-    router.push('/newsroom');
-  }
-
-  async function handleRegister(e: FormEvent<HTMLFormElement>): Promise<void> {
-    e.preventDefault();
-    setErrorMsg('');
-
-    const trimmedFullName = fullName.trim();
-    const cleanUsername = username.trim().toLowerCase().replace(/^@/, '');
-    const cleanEmail = email.trim().toLowerCase();
-
-    if (trimmedFullName.length < 2) {
-      setErrorMsg('Please enter your byline full name (at least 2 characters).');
-      return;
-    }
-
-    if (!USERNAME_PATTERN.test(cleanUsername)) {
-      setErrorMsg('Username must be 3–20 lowercase letters, numbers, or underscores only.');
-      return;
-    }
-
-    if (password.length < 8 || password.length > 72) {
-      setErrorMsg('Game password must be 8 to 72 characters.');
-      return;
-    }
-
-    if (password !== confirmPassword) {
-      setErrorMsg('Passwords do not match. Please re-enter carefully.');
-      return;
-    }
-
-    if (!recoveryQuestionId || !recoveryAnswer.trim()) {
-      setErrorMsg('Please choose a recovery question and enter your answer.');
-      return;
-    }
-
-    setLoading(true);
-
-    // Check username availability before creating auth user
-    const { data: available, error: checkError } = await supabase.rpc('username_available', {
-      u: cleanUsername,
-    });
-
-    if (checkError) {
-      setErrorMsg(`Database error: ${checkError.message}`);
-      setLoading(false);
-      return;
-    }
-
-    if (!available) {
-      setErrorMsg('Username already taken.');
-      setLoading(false);
-      return;
-    }
-
-    const { error: signUpError } = await supabase.auth.signUp({
-      email: cleanEmail,
-      password,
-      options: {
-        data: {
-          full_name: trimmedFullName,
-          username: cleanUsername,
-          avatar_id: 'M1',
-        },
-      },
-    });
-
-    if (signUpError) {
-      setErrorMsg(signUpError.message);
-      setLoading(false);
-      return;
-    }
-
-    const saved = await saveRecovery(recoveryQuestionId, recoveryAnswer);
-    if (!saved.ok) {
-      // Account exists and is signed in; recovery can be set again later from the profile page.
-      console.error('Could not save recovery question:', saved.error);
-    }
-
-    router.push('/newsroom');
-  }
-
+export default function Landing() {
   return (
-    <main className="min-h-screen bg-[#191410] text-[#101311] p-4 md:p-8 flex items-center justify-center">
-      <div className="max-w-lg w-full bg-[#F2EDE1] border-4 border-[#101311] shadow-[10px_10px_0px_#101311]">
-        {/* Masthead Header */}
-        <div className="p-6 border-b-4 border-[#101311] bg-[#EAE2D0] text-center">
-          <p className="font-mono text-[11px] font-bold uppercase tracking-widest text-[#932A13]">
-            METRO MALINAM • COPY DESK PORTAL
+    <PaperPage nav={false} topRight={<span />}>
+      <p className="bg-ink py-2 text-center font-display text-sm uppercase tracking-[0.25em] text-paper">
+        Now hiring • Copy editors • Apply inside
+      </p>
+
+      <section className="mt-8 grid items-center gap-8 lg:grid-cols-2">
+        <div>
+          <h1 className="font-display text-5xl font-bold uppercase leading-none sm:text-6xl">
+            Fix the words.
+            <span className="block text-brand-red">Catch the errors.</span>
+          </h1>
+          <p className="mt-4 inline-block border-y-2 border-ink py-1 font-display text-xl uppercase">
+            Beat the 120-second print deadline
           </p>
-          <h1 className="font-serif text-3xl md:text-4xl font-black mt-1">THE WATCHDOG DESK</h1>
-          <p className="text-xs font-mono text-[#2C251E] mt-1">
-            Official Press Credential &amp; Editorial Verification Terminal
+          <p className="mt-3 max-w-md font-serif text-base leading-relaxed">
+            The Bulletin&rsquo;s copy desk has an opening. Fix the words, fix the spelling and clear
+            the page before the presses roll.
           </p>
+          <Link href="/auth" className={btn('primary', 'mt-5')}>
+            Enter press desk
+          </Link>
         </div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/images/hero.svg"
+          alt="A copy editor proofreading under deadline in a vintage newsroom"
+          className="h-auto w-full border-2 border-stroke"
+        />
+      </section>
 
-        {/* Mode Toggle Tabs */}
-        <div className="grid grid-cols-2 border-b-4 border-[#101311] font-mono text-xs font-bold uppercase">
-          <button
-            type="button"
-            onClick={() => {
-              setMode('login');
-              setErrorMsg('');
-            }}
-            className={`py-3 border-r-2 border-[#101311] ${
-              mode === 'login' ? 'bg-[#101311] text-[#F2EDE1]' : 'bg-white hover:bg-[#EAE2D0]'
-            }`}
-          >
-            Press Sign In
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('register');
-              setErrorMsg('');
-            }}
-            className={`py-3 ${
-              mode === 'register' ? 'bg-[#101311] text-[#F2EDE1]' : 'bg-white hover:bg-[#EAE2D0]'
-            }`}
-          >
-            Issue New Press ID
-          </button>
-        </div>
+      <section className="mt-10 border-t border-ink pt-4">
+        <h2 className="font-display text-2xl uppercase">How a shift works</h2>
+        <ol className="mt-3 grid gap-4 md:grid-cols-3">
+          {STEPS.map((s) => (
+            <li key={s.n} className="border-2 border-stroke bg-panel p-4">
+              <p className="border-b border-ink pb-1 font-mono text-xs uppercase">Paragraph {s.n}</p>
+              <h3 className="mt-2 font-display text-2xl font-bold uppercase">{s.title}</h3>
+              <p className="mt-1 font-serif text-sm leading-relaxed">{s.text}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
 
-        <div className="p-6">
-          {errorMsg && (
-            <div className="mb-4 p-3 bg-[#932A13] text-white text-xs font-mono flex items-start gap-2 border-2 border-[#101311]">
-              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
-
-          {mode === 'login' && showForgot ? (
-            <ForgotPassword onBack={() => setShowForgot(false)} />
-          ) : mode === 'login' ? (
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div>
-                <label
-                  htmlFor="login-identifier"
-                  className="block font-mono text-xs font-bold uppercase mb-1"
-                >
-                  Email or Username
-                </label>
-                <input
-                  id="login-identifier"
-                  type="text"
-                  required
-                  value={identifier}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => setIdentifier(e.target.value)}
-                  placeholder="editor@gmail.com or jerlyn_ed"
-                  className="w-full p-2.5 bg-white border-2 border-[#101311] text-sm font-mono"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="login-password"
-                  className="block font-mono text-xs font-bold uppercase mb-1"
-                >
-                  Game Password
-                </label>
-                <input
-                  id="login-password"
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full p-2.5 bg-white border-2 border-[#101311] text-sm font-mono"
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setErrorMsg('');
-                  setShowForgot(true);
-                }}
-                className="block text-xs font-mono underline text-[#932A13]"
-              >
-                Forgot password?
-              </button>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-3 bg-[#1E4D3B] hover:bg-[#101311] text-[#F2EDE1] font-bold uppercase text-xs border-2 border-[#101311] shadow-[4px_4px_0px_#101311] flex items-center justify-center gap-2 disabled:opacity-60"
-              >
-                <Newspaper className="w-4 h-4" />
-                {loading ? 'Verifying Credentials...' : 'Enter Newsroom →'}
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleRegister} className="space-y-3.5">
-              <div className="grid sm:grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="reg-fullname"
-                    className="block font-mono text-xs font-bold uppercase mb-1"
-                  >
-                    Byline Full Name
-                  </label>
-                  <input
-                    id="reg-fullname"
-                    type="text"
-                    required
-                    value={fullName}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => setFullName(e.target.value)}
-                    placeholder="Jerlyn Anyayahan"
-                    className="w-full p-2 bg-white border-2 border-[#101311] text-xs font-mono"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="reg-username"
-                    className="block font-mono text-xs font-bold uppercase mb-1"
-                  >
-                    Username (@handle)
-                  </label>
-                  <input
-                    id="reg-username"
-                    type="text"
-                    required
-                    value={username}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                      setUsername(e.target.value.toLowerCase())
-                    }
-                    placeholder="jerlyn_ed"
-                    className="w-full p-2 bg-white border-2 border-[#101311] text-xs font-mono"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="reg-email"
-                  className="block font-mono text-xs font-bold uppercase mb-1"
-                >
-                  Email Address
-                </label>
-                <input
-                  id="reg-email"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => setEmail(e.target.value)}
-                  placeholder="editor@gmail.com"
-                  className="w-full p-2 bg-white border-2 border-[#101311] text-xs font-mono"
-                />
-                <p className="text-[10px] font-mono text-[#2C251E] mt-1">
-                  Used as your login ID (no verification email will be sent).
-                </p>
-              </div>
-
-              <div className="grid sm:grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="reg-password"
-                    className="block font-mono text-xs font-bold uppercase mb-1"
-                  >
-                    Create Game Password
-                  </label>
-                  <input
-                    id="reg-password"
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => setPassword(e.target.value)}
-                    placeholder="8–72 characters"
-                    className="w-full p-2 bg-white border-2 border-[#101311] text-xs font-mono"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="reg-confirm-password"
-                    className="block font-mono text-xs font-bold uppercase mb-1"
-                  >
-                    Confirm Password
-                  </label>
-                  <input
-                    id="reg-confirm-password"
-                    type="password"
-                    required
-                    value={confirmPassword}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                      setConfirmPassword(e.target.value)
-                    }
-                    placeholder="Re-type password"
-                    className="w-full p-2 bg-white border-2 border-[#101311] text-xs font-mono"
-                  />
-                </div>
-              </div>
-
-              <RecoveryFields
-                questionId={recoveryQuestionId}
-                answer={recoveryAnswer}
-                onChange={({ questionId, answer }) => {
-                  setRecoveryQuestionId(questionId);
-                  setRecoveryAnswer(answer);
-                }}
-              />
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-3 bg-[#932A13] hover:bg-[#101311] text-white font-bold uppercase text-xs border-2 border-[#101311] shadow-[4px_4px_0px_#101311] disabled:opacity-60"
-              >
-                {loading ? 'Printing Press Pass...' : 'Issue Press ID & Start →'}
-              </button>
-            </form>
-          )}
-        </div>
-      </div>
-    </main>
+      <section className="mt-10 border-t border-ink pt-4">
+        <h2 className="font-display text-2xl uppercase">Meet your senior desk editors</h2>
+        <ul className="mt-3 grid gap-4 md:grid-cols-3">
+          {EDITORS.map((e) => (
+            <li key={e.name} className="flex flex-col items-center border-2 border-stroke bg-panel p-3">
+              <SeniorEditor editor={e.name} mood="neutral" className="h-64 w-full object-contain object-top" />
+              <p className="mt-2 font-display text-lg uppercase">{e.label}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </PaperPage>
   );
 }

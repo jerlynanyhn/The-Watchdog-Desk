@@ -126,7 +126,7 @@ function RewardContent() {
         data: { user },
       } = await supabase.auth.getUser();
       if (!user) {
-        router.replace('/');
+        router.replace('/auth');
         return;
       }
 

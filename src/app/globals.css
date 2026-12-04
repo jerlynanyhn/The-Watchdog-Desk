@@ -23,7 +23,7 @@
 body {
   color: var(--foreground);
   font-family: var(--font-lora), Georgia, serif;
-  background: #6b5a3a url('/images/wood-bg.jpg') center / cover fixed;
+  background: #b9a47c url('/images/newsprint-bg.webp') center / cover fixed;
 }
 
 /* Scrolling ticker (pauses on hover) */

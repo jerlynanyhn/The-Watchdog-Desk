@@ -1,11 +1,13 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { btn } from '@/lib/ui';
 
-const field =
-  'w-full border-b-2 border-ink bg-transparent py-2 font-serif text-base outline-none focus-visible:border-brand-red';
-const label = 'block font-display text-sm uppercase tracking-wide';
+// Same look as the sign in / sign up form on /auth
+const INPUT =
+  'w-full min-h-12 border-2 border-ink bg-row px-4 py-2.5 font-serif text-base text-ink placeholder:text-ink/45 focus:bg-white';
+const LABEL = 'mb-1.5 block font-serif text-sm font-semibold text-ink';
+const SUBMIT =
+  'w-full min-h-14 border-2 border-ink bg-brand-red px-4 py-3 font-display text-lg font-bold uppercase tracking-wider text-paper shadow-[5px_5px_0_#101311] transition-transform hover:-translate-y-0.5 disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60 sm:text-xl';
 
 async function post(url: string, body: unknown) {
   const res = await fetch(url, {
@@ -30,6 +32,7 @@ export function ForgotPassword({ onBack }: { onBack: () => void }) {
   async function findQuestion(e: FormEvent) {
     e.preventDefault();
     setError('');
+    if (!identifier.trim()) return setError('Enter your email or username.');
     setBusy(true);
     const { ok, data } = await post('/api/recovery/question', { identifier });
     setBusy(false);
@@ -41,6 +44,7 @@ export function ForgotPassword({ onBack }: { onBack: () => void }) {
   async function reset(e: FormEvent) {
     e.preventDefault();
     setError('');
+    if (!answer.trim()) return setError('Enter your answer.');
     if (pw.length < 8) return setError('New password must be at least 8 characters.');
     if (pw !== pw2) return setError('Passwords do not match.');
     setBusy(true);
@@ -55,64 +59,118 @@ export function ForgotPassword({ onBack }: { onBack: () => void }) {
   }
 
   return (
-    <div className="space-y-4">
-      <h2 className="font-display text-2xl font-bold uppercase">Recover your press pass</h2>
+    <div className="space-y-5">
+      <div className="text-center">
+        <h2 className="font-display text-[clamp(1.05rem,4.6vw,1.875rem)] font-bold uppercase tracking-wide">
+          Recover your press pass
+        </h2>
+        <p className="mx-auto mt-2 max-w-md font-serif text-base leading-relaxed text-ink/80">
+          {step === 'who' && 'Enter your email or username to find your security question.'}
+          {step === 'answer' && 'Answer your security question, then choose a new password.'}
+          {step === 'done' && 'All set.'}
+        </p>
+      </div>
+
+      {error && (
+        <p
+          role="alert"
+          className="border-2 border-ink bg-brand-red px-3 py-2 font-serif text-sm text-paper"
+        >
+          {error}
+        </p>
+      )}
 
       {step === 'who' && (
-        <form onSubmit={findQuestion} className="space-y-4">
+        <form onSubmit={findQuestion} className="space-y-5">
           <div>
-            <label htmlFor="fp-id" className={label}>
+            <label htmlFor="fp-id" className={LABEL}>
               Email or username
             </label>
-            <input id="fp-id" value={identifier} onChange={(e) => setIdentifier(e.target.value)} className={field} />
+            <input
+              id="fp-id"
+              value={identifier}
+              autoComplete="username"
+              placeholder="Enter your email or username"
+              onChange={(e) => setIdentifier(e.target.value)}
+              className={INPUT}
+            />
           </div>
-          <button disabled={busy || !identifier.trim()} className={btn('danger', 'w-full')}>
+          <button disabled={busy} className={SUBMIT}>
             {busy ? 'Checking...' : 'Continue'}
           </button>
         </form>
       )}
 
       {step === 'answer' && (
-        <form onSubmit={reset} className="space-y-4">
-          <p className="font-serif text-base">{question}</p>
+        <form onSubmit={reset} className="space-y-5">
+          <div className="border-2 border-ink bg-row p-4">
+            <p className="font-serif text-sm font-semibold text-ink/70">Your security question</p>
+            <p className="mt-1 font-serif text-base text-ink">{question}</p>
+          </div>
           <div>
-            <label htmlFor="fp-a" className={label}>
+            <label htmlFor="fp-a" className={LABEL}>
               Your answer
             </label>
-            <input id="fp-a" value={answer} autoComplete="off" onChange={(e) => setAnswer(e.target.value)} className={field} />
+            <input
+              id="fp-a"
+              value={answer}
+              autoComplete="off"
+              placeholder="Your answer"
+              onChange={(e) => setAnswer(e.target.value)}
+              className={INPUT}
+            />
           </div>
           <div>
-            <label htmlFor="fp-p" className={label}>
-              New password (min. 8)
+            <label htmlFor="fp-p" className={LABEL}>
+              New password
             </label>
-            <input id="fp-p" type="password" value={pw} onChange={(e) => setPw(e.target.value)} className={field} />
+            <input
+              id="fp-p"
+              type="password"
+              value={pw}
+              maxLength={72}
+              autoComplete="new-password"
+              placeholder="8–72 characters"
+              onChange={(e) => setPw(e.target.value)}
+              className={INPUT}
+            />
           </div>
           <div>
-            <label htmlFor="fp-p2" className={label}>
+            <label htmlFor="fp-p2" className={LABEL}>
               Confirm new password
             </label>
-            <input id="fp-p2" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} className={field} />
+            <input
+              id="fp-p2"
+              type="password"
+              value={pw2}
+              maxLength={72}
+              autoComplete="new-password"
+              placeholder="Re-type password"
+              onChange={(e) => setPw2(e.target.value)}
+              className={INPUT}
+            />
           </div>
-          <button disabled={busy || !answer.trim()} className={btn('danger', 'w-full')}>
+          <button disabled={busy} className={SUBMIT}>
             {busy ? 'Saving...' : 'Set new password'}
           </button>
         </form>
       )}
 
       {step === 'done' && (
-        <p role="status" className="font-serif text-base">
+        <p
+          role="status"
+          className="border-2 border-ink bg-row p-4 text-center font-serif text-base text-ink"
+        >
           Password changed. You can sign in with your new password now.
         </p>
       )}
 
-      {error && (
-        <p role="alert" className="border-2 border-brand-red bg-row px-3 py-2 font-serif text-sm text-brand-red">
-          {error}
-        </p>
-      )}
-
-      <button type="button" onClick={onBack} className={btn('outline')}>
-        Back to sign in
+      <button
+        type="button"
+        onClick={onBack}
+        className="mx-auto block font-serif text-sm font-semibold text-brand-red underline underline-offset-2"
+      >
+        ← Back to sign in
       </button>
     </div>
   );
