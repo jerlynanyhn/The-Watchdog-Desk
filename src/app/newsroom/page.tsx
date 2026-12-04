@@ -30,6 +30,25 @@ interface EditionItem {
   headline: string;
 }
 
+interface NotificationItem {
+  id: string;
+  user_id: string;
+  type: string;
+  message: string;
+  is_read: boolean;
+  created_at: string;
+  opponent_name?: string;
+  challenger_name?: string;
+  duel_result?: 'won' | 'lost' | 'win' | 'loss' | string;
+  challenger_won?: boolean;
+  metadata?: {
+    opponent_name?: string;
+    challenger_name?: string;
+    duel_result?: string;
+    challenger_won?: boolean;
+  };
+}
+
 const EDITIONS_MAP = editionsData as Record<string, EditionItem>;
 
 const CATEGORY_META = [
@@ -50,11 +69,81 @@ const CATEGORY_META = [
   },
 ] as const;
 
+function formatNotifTime(dateString?: string): string {
+  if (!dateString) return 'Just now';
+
+  const notifDate = new Date(dateString);
+  if (Number.isNaN(notifDate.getTime())) return 'Just now';
+
+  const now = new Date();
+  const diffMs = now.getTime() - notifDate.getTime();
+  const diffSeconds = Math.max(0, Math.floor(diffMs / 1000));
+  const diffMinutes = Math.floor(diffSeconds / 60);
+  const diffHours = Math.floor(diffMinutes / 60);
+
+  const isSameDay =
+    notifDate.getFullYear() === now.getFullYear() &&
+    notifDate.getMonth() === now.getMonth() &&
+    notifDate.getDate() === now.getDate();
+
+  if (diffSeconds < 60) {
+    return 'Just now';
+  }
+
+  if (isSameDay && diffMinutes < 60) {
+    return `${diffMinutes}m ago`;
+  }
+
+  if (isSameDay && diffHours < 24) {
+    return `${diffHours}h ago`;
+  }
+
+  return notifDate.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+function getDuelDetails(notif: NotificationItem) {
+  const challenger =
+    notif.challenger_name ||
+    notif.opponent_name ||
+    notif.metadata?.challenger_name ||
+    notif.metadata?.opponent_name ||
+    null;
+
+  const rawResult = (
+    notif.duel_result ||
+    notif.metadata?.duel_result ||
+    ''
+  ).toLowerCase();
+
+  let statusLabel: string | null = null;
+  if (
+    notif.challenger_won === true ||
+    notif.metadata?.challenger_won === true ||
+    rawResult === 'won' ||
+    rawResult === 'win'
+  ) {
+    statusLabel = 'Won the duel';
+  } else if (
+    notif.challenger_won === false ||
+    notif.metadata?.challenger_won === false ||
+    rawResult === 'lost' ||
+    rawResult === 'loss'
+  ) {
+    statusLabel = 'Lost the duel';
+  }
+
+  return { challenger, statusLabel };
+}
+
 export default function NewsroomPage() {
   const router = useRouter();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [currentLives, setCurrentLives] = useState(5);
-  const [notifications, setNotifications] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [showNotifs, setShowNotifs] = useState(false);
   const [showHowToPlay, setShowHowToPlay] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -79,11 +168,14 @@ export default function NewsroomPage() {
       .eq('id', user.id)
       .single();
 
+    let latestLives = 5;
+
     if (prof) {
       const { currentLives: computed, justRefilled } = computeCurrentLives(
         prof.lives_count,
         prof.lives_updated_at
       );
+      latestLives = computed;
       setCurrentLives(computed);
       setProfile(prof);
 
@@ -93,11 +185,11 @@ export default function NewsroomPage() {
           .update({ lives_count: computed, lives_updated_at: new Date().toISOString() })
           .eq('id', user.id);
 
-        if (justRefilled) {
+        if (justRefilled || computed === 5) {
           await supabase.from('notifications').insert({
             user_id: user.id,
             type: 'lives_full',
-            message: 'All 5 Rolled Newspaper lives have been restored! Ready for print.',
+            message: 'All 5 Rolled Newspaper lives are complete and restored! Ready for print.',
           });
         }
       }
@@ -110,7 +202,22 @@ export default function NewsroomPage() {
       .order('created_at', { ascending: false })
       .limit(10);
 
-    setNotifications(notifs || []);
+    const loadedNotifs: NotificationItem[] = notifs || [];
+
+    // Kung complete na ang 5 lives pero wala pang lives_full alert sa listahan, idagdag sa top display
+    const hasLivesFullNotif = loadedNotifs.some((n) => n.type === 'lives_full');
+    if (latestLives >= 5 && !hasLivesFullNotif) {
+      loadedNotifs.unshift({
+        id: 'lives-complete-status',
+        user_id: user.id,
+        type: 'lives_full',
+        message: 'Lives are complete (5/5). All Rolled Newspaper lives are ready!',
+        is_read: true,
+        created_at: new Date().toISOString(),
+      });
+    }
+
+    setNotifications(loadedNotifs);
     setLoading(false);
   }
 
@@ -120,8 +227,10 @@ export default function NewsroomPage() {
   }
 
   async function markNotifsRead() {
-    setShowNotifs(!showNotifs);
-    if (!showNotifs && profile) {
+    const nextState = !showNotifs;
+    setShowNotifs(nextState);
+
+    if (nextState && profile) {
       await supabase
         .from('notifications')
         .update({ is_read: true })
@@ -142,7 +251,16 @@ export default function NewsroomPage() {
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   return (
-    <div className="min-h-screen bg-[#191410] text-[#101311] p-4 md:p-6">
+    <div className="min-h-screen bg-[#191410] text-[#101311] p-4 md:p-6 relative">
+      {/* Light Faded Gray Page Overlay when Notification Box is Open */}
+      {showNotifs && (
+        <div
+          onClick={() => setShowNotifs(false)}
+          className="fixed inset-0 bg-gray-900/30 z-40 transition-opacity"
+          aria-hidden="true"
+        />
+      )}
+
       <div className="max-w-6xl mx-auto bg-[#F2EDE1] border-4 border-[#101311] shadow-[8px_8px_0px_#101311]">
         {/* Top Newsroom Header */}
         <header className="p-4 md:p-6 border-b-4 border-[#101311] bg-[#EAE2D0] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -163,7 +281,7 @@ export default function NewsroomPage() {
           </div>
 
           {/* Right HUD Controls */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 relative">
             {/* Shared 5/5 Rolled Newspaper Lives */}
             <div
               className="px-3 py-2 bg-white border-2 border-[#101311] flex items-center gap-1.5"
@@ -189,8 +307,8 @@ export default function NewsroomPage() {
               How to Play
             </button>
 
-            {/* Notifications Bell */}
-            <div className="relative">
+            {/* Notifications Bell & Dropdown */}
+            <div className="z-50">
               <button
                 onClick={markNotifsRead}
                 className="p-2 bg-white hover:bg-[#EAE2D0] border-2 border-[#101311] relative"
@@ -205,7 +323,7 @@ export default function NewsroomPage() {
               </button>
 
               {showNotifs && (
-                <div className="absolute right-0 mt-2 w-80 bg-[#F2EDE1] border-3 border-[#101311] shadow-[6px_6px_0px_#101311] z-30 p-3">
+                <div className="fixed inset-x-4 top-20 sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 w-auto sm:w-[27.5rem] max-w-[calc(100vw-3rem)] bg-[#F2EDE1] border-3 border-[#101311] shadow-[6px_6px_0px_#101311] z-50 p-3">
                   <div className="flex justify-between items-center border-b-2 border-[#101311] pb-2 mb-2">
                     <span className="font-bold text-xs uppercase">Newsroom Wire Alerts</span>
                     <button
@@ -215,25 +333,78 @@ export default function NewsroomPage() {
                       ✕
                     </button>
                   </div>
+
                   {notifications.length === 0 ? (
                     <p className="text-xs text-[#2C251E] py-3 text-center">
                       No new wire alerts yet.
                     </p>
                   ) : (
-                    <div className="space-y-2 max-h-60 overflow-y-auto">
-                      {notifications.map((n) => (
-                        <div key={n.id} className="p-2 bg-white border border-[#101311] text-xs">
-                          <p>{n.message}</p>
-                          {(n.type === 'duel_challenge' || n.type === 'rematch') && (
-                            <Link
-                              href="/leaderboard"
-                              className="inline-block mt-1.5 px-2 py-1 bg-[#932A13] text-white font-bold text-[11px]"
-                            >
-                              View Duel / Rematch →
-                            </Link>
-                          )}
-                        </div>
-                      ))}
+                    <div className="space-y-2 max-h-[65vh] sm:max-h-[30rem] overflow-y-auto pr-1">
+                      {notifications.map((n) => {
+                        const { challenger, statusLabel } = getDuelDetails(n);
+                        const isDuel =
+                          n.type === 'duel_challenge' ||
+                          n.type === 'rematch' ||
+                          n.type === 'duel_result' ||
+                          Boolean(challenger) ||
+                          Boolean(statusLabel);
+
+                        return (
+                          <div
+                            key={n.id}
+                            className="p-2.5 bg-white border border-[#101311] text-xs space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[10px] uppercase font-bold px-1.5 py-0.5 bg-[#EAE2D0] border border-[#101311]">
+                                {n.type === 'lives_full'
+                                  ? '5 Lives Complete'
+                                  : isDuel
+                                  ? '1v1 Duel'
+                                  : 'Wire Alert'}
+                              </span>
+                              <span className="font-mono text-[10px] text-[#2C251E]">
+                                {formatNotifTime(n.created_at)}
+                              </span>
+                            </div>
+
+                            {isDuel && (challenger || statusLabel) && (
+                              <p className="font-mono text-[11px] text-[#101311]">
+                                {challenger && (
+                                  <>
+                                    Duelist: <strong>{challenger}</strong>
+                                  </>
+                                )}
+                                {challenger && statusLabel && ' • '}
+                                {statusLabel && (
+                                  <strong
+                                    className={
+                                      statusLabel.includes('Won')
+                                        ? 'text-[#1E4D3B]'
+                                        : 'text-[#932A13]'
+                                    }
+                                  >
+                                    {statusLabel}
+                                  </strong>
+                                )}
+                              </p>
+                            )}
+
+                            <p className="leading-snug">{n.message}</p>
+
+                            {(n.type === 'duel_challenge' ||
+                              n.type === 'rematch' ||
+                              n.type === 'duel_result') && (
+                              <Link
+                                href="/leaderboard"
+                                onClick={() => setShowNotifs(false)}
+                                className="inline-block mt-1 px-2 py-1 bg-[#932A13] text-white font-bold text-[11px]"
+                              >
+                                View Duel / Rematch →
+                              </Link>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
