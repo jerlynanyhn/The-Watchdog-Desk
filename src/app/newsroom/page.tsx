@@ -1,72 +1,101 @@
-
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Bell, HelpCircle, User } from 'lucide-react';
+import {
+  Bell,
+  Feather,
+  Film,
+  HelpCircle,
+  Landmark,
+  Lock,
+  Medal,
+  Newspaper,
+  Star,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { computeCurrentLives } from '@/lib/gameRules';
+import { PaperPage } from '@/components/PaperPage';
+import { btn } from '@/lib/ui';
 import editionsData from '@/data/editions.json';
 
 interface Profile {
   id: string;
   full_name: string;
   username: string;
-  gender: string;
-  avatar_id: string;
   total_score: number;
-  best_round_score: number;
   editorial_rank: string;
   lives_count: number;
   lives_updated_at: string;
-  unlocked_editions: string[];
+  unlocked_editions: string[] | null;
+  completed_editions: string[] | null;
 }
 
 interface EditionItem {
   id: string;
-  category: string;
-  editionNumber: string;
   headline: string;
 }
 
 interface NotificationItem {
   id: string;
-  user_id: string;
   type: string;
   message: string;
   is_read: boolean;
   created_at: string;
 }
 
-const EDITIONS_MAP = editionsData as Record<string, EditionItem>;
+const EDITIONS_MAP = editionsData as unknown as Record<string, EditionItem>;
 
-const CATEGORY_META = [
+const DESKS = [
   {
-    name: 'EDITORIAL',
-    subtitle: 'Civic Commentary & Public Policy',
+    slug: 'editorial',
+    Icon: Landmark,
+    name: 'Editorial',
+    subtitle: 'Civic commentary and public policy',
     ids: ['editorial-01', 'editorial-02', 'editorial-03'],
   },
   {
-    name: 'ENTERTAINMENT',
-    subtitle: 'Arts, Cinema & Pop Culture',
-    ids: ['entertainment-01', 'entertainment-02', 'entertainment-03'],
+    slug: 'feature',
+    Icon: Feather,
+    name: 'Feature Writing',
+    subtitle: 'Human interest and cultural heritage',
+    ids: ['feature-01', 'feature-02', 'feature-03'],
   },
   {
-    name: 'FEATURE',
-    subtitle: 'Human Interest & Cultural Heritage',
-    ids: ['feature-01', 'feature-02', 'feature-03'],
+    slug: 'entertainment',
+    Icon: Film,
+    name: 'Entertainment',
+    subtitle: 'Arts, cinema and pop culture',
+    ids: ['entertainment-01', 'entertainment-02', 'entertainment-03'],
   },
 ] as const;
 
-const TICKER_ITEMS = [
-  'STOP THE PRESSES',
-  'CHECK THE SPELLING TWICE',
-  '120 SECONDS TO PRINT',
-  'CLEAR COPY ONLY',
-  'ACCURACY HAS NO TYPOS',
-  'FACT-CHECK',
-];
+const PROFILE_COLUMNS =
+  'id, full_name, username, total_score, editorial_rank, lives_count, lives_updated_at, unlocked_editions, completed_editions';
+
+// Cover for each desk. Uses public/images/desk-<slug>.webp when it exists, otherwise an icon.
+function DeskCover({ slug, Icon }: { slug: string; Icon: LucideIcon }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <div className="grid h-36 place-items-center border-b-2 border-ink bg-card">
+        <Icon className="h-14 w-14 text-ink/80" strokeWidth={1.25} aria-hidden />
+      </div>
+    );
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={`/images/desk-${slug}.webp`}
+      alt=""
+      onError={() => setFailed(true)}
+      className="h-36 w-full border-b-2 border-ink object-cover"
+    />
+  );
+}
 
 export default function NewsroomPage() {
   const router = useRouter();
@@ -84,40 +113,36 @@ export default function NewsroomPage() {
     } = await supabase.auth.getUser();
 
     if (!user) {
-      router.push('/');
+      router.replace('/auth');
       return;
     }
 
     const { data: prof } = await supabase
       .from('profiles')
-      .select('*')
+      .select(PROFILE_COLUMNS)
       .eq('id', user.id)
       .single();
 
     if (prof) {
-      const {
-        currentLives: computed,
-        justRefilled,
-        newUpdatedAt,
-      } = computeCurrentLives(prof.lives_count, prof.lives_updated_at);
+      const { currentLives: computed, justRefilled, newUpdatedAt } = computeCurrentLives(
+        prof.lives_count,
+        prof.lives_updated_at,
+      );
 
       setCurrentLives(computed);
-      setProfile(prof as Profile);
+      setProfile(prof as unknown as Profile);
 
       if (computed !== prof.lives_count) {
         await supabase
           .from('profiles')
-          .update({
-            lives_count: computed,
-            lives_updated_at: newUpdatedAt,
-          })
+          .update({ lives_count: computed, lives_updated_at: newUpdatedAt })
           .eq('id', user.id);
 
         if (justRefilled) {
           await supabase.from('notifications').insert({
             user_id: user.id,
             type: 'lives_full',
-            message: 'All 5 Rolled Newspaper lives have been restored! Ready for print.',
+            message: 'All 5 lives are restored. Ready to print.',
           });
         }
       }
@@ -125,7 +150,7 @@ export default function NewsroomPage() {
 
     const { data: notifs } = await supabase
       .from('notifications')
-      .select('*')
+      .select('id, type, message, is_read, created_at')
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
       .limit(10);
@@ -138,307 +163,282 @@ export default function NewsroomPage() {
     const timer = window.setTimeout(() => {
       void loadNewsroom();
     }, 0);
-
     return () => window.clearTimeout(timer);
   }, [loadNewsroom]);
 
-  async function handleLogout() {
-    await supabase.auth.signOut();
-    router.push('/');
-  }
+  // Close the How to Play dialog with the Escape key
+  useEffect(() => {
+    if (!showHowToPlay) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowHowToPlay(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showHowToPlay]);
 
-  async function markNotifsRead() {
-    const nextVisibility = !showNotifs;
-    setShowNotifs(nextVisibility);
+  async function toggleNotifs() {
+    const next = !showNotifs;
+    setShowNotifs(next);
 
-    if (nextVisibility && profile) {
+    if (next && profile) {
       await supabase
         .from('notifications')
         .update({ is_read: true })
         .eq('user_id', profile.id)
         .eq('is_read', false);
-
-      setNotifications((prev) =>
-        prev.map((notification) => ({
-          ...notification,
-          is_read: true,
-        }))
-      );
     }
   }
 
   if (loading || !profile) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-[#F2EDE1] font-mono">
-        <p className="animate-pulse tracking-widest uppercase text-sm">
-          Preparing the newsroom edition...
+      <PaperPage>
+        <p className="animate-pulse py-16 text-center font-serif text-lg" role="status">
+          Preparing the newsroom...
         </p>
-      </div>
+      </PaperPage>
     );
   }
 
-  const unreadCount = notifications.filter((notification) => !notification.is_read).length;
-  const formattedDate = new Date()
-    .toLocaleDateString('en-US', {
-      weekday: 'long',
-      month: 'long',
-      day: 'numeric',
-      year: 'numeric',
-    })
-    .toUpperCase();
+  const unreadCount = notifications.filter((n) => !n.is_read).length;
+  const unlocked = profile.unlocked_editions ?? [];
+  const completed = profile.completed_editions ?? [];
+  const displayName = profile.full_name?.trim() || profile.username;
 
-  return (
-    <main className="min-h-screen px-3 py-5 md:px-8 md:py-8 text-[#171713]">
-      <div className="max-w-6xl mx-auto bg-[#F4EEDF] border-2 border-[#29231C] shadow-[6px_6px_0px_rgba(0,0,0,0.35)]">
-        {/* Top date & Log Out row */}
-        <div className="px-5 md:px-8 pt-4 pb-2 flex items-center justify-between gap-4">
-          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#5C5246]">
-            {formattedDate}
-          </span>
+  const iconButton =
+    'relative grid h-10 w-10 place-items-center border-2 border-ink bg-row hover:bg-card';
 
-          <button
-            onClick={handleLogout}
-            className="px-3 py-1 bg-[#FAF7EF] border border-[#29231C] text-[10px] font-mono uppercase tracking-wider hover:bg-[#E4DAC5] transition"
-          >
-            Log Out
-          </button>
-        </div>
-
-        {/* Masthead */}
-        <header className="px-5 md:px-8 pt-1 pb-4 text-center">
-          <p className="font-serif italic text-xs text-[#5C5246] mb-1">
-            The Watchdog Desk • Metro Malinam
-          </p>
-          <h1 className="font-serif font-black text-4xl sm:text-5xl md:text-6xl tracking-tight text-[#171713]">
-            The Boolean Bulletin
-          </h1>
-        </header>
-
-        {/* Newsroom ticker strip */}
-        <div className="mx-5 md:mx-8 border-t-2 border-[#29231C] py-1.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[9px] font-mono uppercase tracking-[0.14em] text-[#4B4237]">
-          {TICKER_ITEMS.map((item, idx) => (
-            <span key={item} className="inline-flex items-center gap-3">
-              {idx > 0 && <span className="text-[#932A13]">✦</span>}
-              <span>{item}</span>
+  const actions = (
+    <>
+      <div className="relative">
+        <button
+          type="button"
+          onClick={toggleNotifs}
+          className={iconButton}
+          aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+          aria-expanded={showNotifs}
+        >
+          <Bell className="h-5 w-5" />
+          {unreadCount > 0 && (
+            <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-brand-red px-1 font-display text-xs text-paper">
+              {unreadCount}
             </span>
-          ))}
-        </div>
+          )}
+        </button>
 
-        {/* Navigation bar */}
-        <nav className="mx-5 md:mx-8 border-y-2 border-[#29231C] py-1.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1">
-            <span className="px-3 py-1.5 bg-[#29231C] text-[#F4EEDF] text-[10px] font-extrabold uppercase tracking-wider">
-              NEWSROOM
-            </span>
-
-            <Link
-              href="/glossary"
-              className="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider hover:bg-[#E4DAC5] transition"
-            >
-              GLOSSARY
-            </Link>
-
-            <Link
-              href="/leaderboard"
-              className="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider hover:bg-[#E4DAC5] transition"
-            >
-              LEADERBOARD &amp; DUELS
-            </Link>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <div className="relative">
+        {showNotifs && (
+          <div className="absolute right-0 top-full z-40 mt-2 w-72 border-2 border-ink bg-paper p-3 shadow-[5px_5px_0_#101311] sm:w-80">
+            <div className="mb-2 flex items-center justify-between border-b border-ink pb-2">
+              <span className="font-display text-base font-bold uppercase tracking-wide">
+                Newsroom alerts
+              </span>
               <button
-                onClick={markNotifsRead}
-                className="p-1.5 border border-[#29231C] bg-[#FAF7EF] hover:bg-[#E4DAC5] transition relative"
-                aria-label="Notifications"
-                title="Notifications"
+                type="button"
+                onClick={() => setShowNotifs(false)}
+                className="grid h-8 w-8 place-items-center hover:bg-card"
+                aria-label="Close notifications"
               >
-                <Bell className="w-3.5 h-3.5" />
-                {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-3.5 h-3.5 px-1 rounded-full bg-[#932A13] text-white text-[9px] flex items-center justify-center">
-                    {unreadCount}
-                  </span>
-                )}
+                <X className="h-4 w-4" />
               </button>
-
-              {showNotifs && (
-                <div className="absolute right-0 top-full mt-2 w-72 sm:w-80 bg-[#F4EEDF] border-2 border-[#29231C] shadow-[5px_5px_0px_#29231C] z-40 p-3 text-left">
-                  <div className="flex justify-between items-center border-b border-[#29231C] pb-2 mb-2">
-                    <span className="font-serif font-bold text-sm uppercase">
-                      Newsroom Wire Alerts
-                    </span>
-                    <button
-                      onClick={() => setShowNotifs(false)}
-                      className="text-xs font-bold px-2 py-0.5 hover:bg-[#E4DAC5]"
-                    >
-                      ✕
-                    </button>
-                  </div>
-
-                  {notifications.length === 0 ? (
-                    <p className="text-xs text-[#65594A] py-4 text-center">
-                      No new wire alerts yet.
-                    </p>
-                  ) : (
-                    <div className="space-y-2 max-h-60 overflow-y-auto">
-                      {notifications.map((notification) => (
-                        <div
-                          key={notification.id}
-                          className="p-2 bg-[#FAF7EF] border border-[#D2C6AF] text-xs"
-                        >
-                          <p>{notification.message}</p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
 
-            <button
-              onClick={() => setShowHowToPlay(true)}
-              className="p-1.5 border border-[#29231C] bg-[#FAF7EF] hover:bg-[#E4DAC5] transition"
-              aria-label="How to Play"
-              title="How to Play"
-            >
-              <HelpCircle className="w-3.5 h-3.5" />
-            </button>
-
-            <Link
-              href="/profile"
-              className="p-1.5 border border-[#29231C] bg-[#FAF7EF] hover:bg-[#E4DAC5] transition"
-              aria-label="Profile"
-              title="Press ID Card"
-            >
-              <User className="w-3.5 h-3.5" />
-            </Link>
+            {notifications.length === 0 ? (
+              <p className="py-4 text-center font-serif text-sm text-ink/70">No alerts yet.</p>
+            ) : (
+              <ul className="max-h-60 space-y-2 overflow-y-auto">
+                {notifications.map((n) => (
+                  <li key={n.id} className="border border-stroke bg-row p-2 font-serif text-sm">
+                    {n.message}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
-        </nav>
-
-        {/* Welcome header */}
-        <section className="px-5 md:px-8 pt-6 pb-4 border-b border-[#C9BDA6]">
-          <h2 className="font-serif font-black text-2xl md:text-3xl uppercase tracking-tight">
-            WELCOME BACK, {profile.full_name || profile.username}
-          </h2>
-          <p className="font-mono text-[11px] text-[#5C5246] mt-1">
-            Rank: {profile.editorial_rank} | {profile.total_score} pts
-          </p>
-        </section>
-
-        {/* Three-column desk grid */}
-        <section className="px-5 md:px-8 py-6 grid grid-cols-1 md:grid-cols-3 gap-5">
-          {CATEGORY_META.map((category) => {
-            const firstUnlockedId = category.ids.find((id) =>
-              profile.unlocked_editions?.includes(id)
-            );
-
-            return (
-              <article
-                key={category.name}
-                className="border border-[#BFB29A] bg-[#F8F4E9] p-4 flex flex-col"
-              >
-                <div className="border-b border-[#C9BDA6] pb-3 mb-4">
-                  <h3 className="font-serif font-black text-xl tracking-tight">
-                    {category.name}
-                  </h3>
-                  <p className="font-mono text-[10px] text-[#65594A] mt-0.5">
-                    {category.subtitle}
-                  </p>
-                </div>
-
-                <div className="space-y-3 flex-1">
-                  {category.ids.map((id, index) => {
-                    const edition = EDITIONS_MAP[id];
-                    if (!edition) return null;
-
-                    const isUnlocked = profile.unlocked_editions?.includes(edition.id);
-                    const isActiveCard = isUnlocked && edition.id === firstUnlockedId;
-
-                    return (
-                      <div
-                        key={edition.id}
-                        className={`p-3.5 border ${
-                          isActiveCard
-                            ? 'bg-[#FFFCF5] border-[#29231C]'
-                            : isUnlocked
-                            ? 'bg-[#F4EFE4] border-[#C9BDA6]'
-                            : 'bg-[#EAE3D5] border-[#D2C6AF] opacity-85'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-[9px] uppercase tracking-wider text-[#65594A]">
-                            EDITION {index + 1}
-                          </span>
-
-                          {isActiveCard && (
-                            <span className="px-1.5 py-0.5 bg-[#932A13] text-white font-mono text-[8px] font-bold uppercase tracking-wider">
-                              READY FOR COPY
-                            </span>
-                          )}
-                        </div>
-
-                        <h4 className="font-serif font-bold text-sm leading-snug mt-1.5">
-                          {edition.headline}
-                        </h4>
-
-                        {isActiveCard && (
-                          <Link
-                            href={`/play/${edition.id}`}
-                            className="mt-3 w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 bg-[#29231C] text-[#F4EEDF] font-mono text-[10px] font-bold uppercase tracking-wider hover:bg-[#1E4D3B] transition"
-                          >
-                            ENTER COPY DESK →
-                          </Link>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </article>
-            );
-          })}
-        </section>
+        )}
       </div>
 
-      {/* How to Play modal */}
+      <button
+        type="button"
+        onClick={() => setShowHowToPlay(true)}
+        className={iconButton}
+        aria-label="How to play"
+      >
+        <HelpCircle className="h-5 w-5" />
+      </button>
+    </>
+  );
+
+  return (
+    <PaperPage ticker={false} masthead="md" navActions={actions}>
+      {/* Welcome card */}
+      <section className="flex flex-col gap-3 border-2 border-ink bg-card px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div>
+          <h1 className="font-display text-2xl font-bold uppercase leading-tight tracking-wide sm:text-3xl">
+            Welcome back, {displayName}
+          </h1>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 font-display text-base font-semibold uppercase tracking-wider text-ink">
+            <span className="inline-flex items-center gap-1.5">
+              <Medal className="h-5 w-5 text-brand-red" aria-hidden />
+              {profile.editorial_rank}
+            </span>
+            <span className="h-5 w-px bg-ink/30" aria-hidden />
+            <span className="inline-flex items-center gap-1.5">
+              <Star className="h-5 w-5 text-brand-red" aria-hidden />
+              {profile.total_score.toLocaleString()} pts
+            </span>
+          </div>
+        </div>
+
+        <div
+          className="flex items-center gap-1.5"
+          role="img"
+          aria-label={`${currentLives} of 5 lives left`}
+        >
+          {Array.from({ length: 5 }, (_, i) => (
+            <Newspaper
+              key={i}
+              className={`h-7 w-7 ${i < currentLives ? 'text-ink' : 'text-ink/30'}`}
+              aria-hidden
+            />
+          ))}
+        </div>
+      </section>
+
+      {currentLives === 0 && (
+        <p role="status" className="mt-4 border-2 border-ink bg-row p-3 font-serif text-base">
+          You are out of lives. One life returns every 10 minutes.
+        </p>
+      )}
+
+      {/* Three desks */}
+      <section className="grid grid-cols-1 gap-6 pt-6 lg:grid-cols-2 xl:grid-cols-3">
+        {DESKS.map((desk) => {
+          return (
+            <article key={desk.name} className="border-2 border-ink bg-card p-4">
+              {/* Desk header card. The image is optional: add public/images/desk-<name>.webp */}
+              <header className="overflow-hidden border-2 border-ink bg-paper">
+                <DeskCover slug={desk.slug} Icon={desk.Icon} />
+                <div className="p-4">
+                  <h2 className="font-display text-2xl font-bold uppercase tracking-wide sm:text-3xl">
+                    {desk.name}
+                  </h2>
+                  <p className="mt-0.5 font-serif text-base text-ink/70">{desk.subtitle}</p>
+                </div>
+              </header>
+
+              {/* Edition cards: same size whether locked or unlocked */}
+              <ul className="mt-4 space-y-4">
+                {desk.ids.map((id, index) => {
+                  const edition = EDITIONS_MAP[id];
+                  if (!edition) return null;
+
+                  const isUnlocked = unlocked.includes(id);
+                  const isDone = completed.includes(id);
+
+                  return (
+                    <li
+                      key={id}
+                      className={`flex min-h-[13.5rem] flex-col p-4 ${
+                        isUnlocked ? 'border-2 border-ink bg-row' : 'border border-stroke bg-panel/60'
+                      }`}
+                    >
+                      <div className="flex min-h-7 items-center justify-between gap-2">
+                        <span className="font-display text-sm font-bold uppercase tracking-wider text-brand-red">
+                          Edition {String(index + 1).padStart(2, '0')}
+                        </span>
+
+                        {!isUnlocked && (
+                          <span className="inline-flex items-center gap-1 bg-ink px-2 py-0.5 font-display text-xs font-bold uppercase tracking-wider text-paper">
+                            <Lock className="h-3 w-3" aria-hidden /> Locked
+                          </span>
+                        )}
+                        {isUnlocked && isDone && (
+                          <span className="bg-brand-green px-2 py-0.5 font-display text-xs font-bold uppercase tracking-wider text-paper">
+                            Completed
+                          </span>
+                        )}
+                      </div>
+
+                      <h3
+                        className={`mt-2 flex-1 font-serif text-lg font-semibold leading-snug ${
+                          isUnlocked ? 'text-ink' : 'text-ink/55'
+                        }`}
+                      >
+                        {edition.headline}
+                      </h3>
+
+                      {isUnlocked ? (
+                        <Link
+                          href={`/play/${id}`}
+                          className={btn(isDone ? 'outline' : 'primary', 'mt-3 w-full')}
+                        >
+                          {isDone ? 'Replay' : 'Enter copy desk'}
+                        </Link>
+                      ) : (
+                        <p className="mt-3 flex min-h-11 items-center justify-center border border-dashed border-stroke px-3 text-center font-serif text-sm text-ink/60">
+                          {index > 0 ? `Finish Edition ${index} to unlock` : 'Locked'}
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </article>
+          );
+        })}
+      </section>
+
+      {/* How to play dialog */}
       {showHowToPlay && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
-          <div className="max-w-lg w-full bg-[#F4EEDF] border-2 border-[#29231C] shadow-[7px_7px_0px_#29231C] p-6">
-            <div className="flex justify-between items-center border-b-2 border-[#29231C] pb-3">
-              <h2 className="font-serif text-2xl font-black">
-                How to Play: Copy Desk Guide
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          onClick={() => setShowHowToPlay(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="how-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg border-2 border-ink bg-paper p-6 shadow-[7px_7px_0_#101311]"
+          >
+            <div className="flex items-center justify-between border-b-2 border-ink pb-3">
+              <h2 id="how-title" className="font-display text-2xl font-bold uppercase tracking-wide">
+                How to play
               </h2>
               <button
+                type="button"
                 onClick={() => setShowHowToPlay(false)}
-                className="px-2.5 py-1 bg-[#29231C] text-white font-bold text-xs"
-                aria-label="Close How to Play"
+                className="grid h-9 w-9 place-items-center bg-ink text-paper"
+                aria-label="Close how to play"
               >
-                ✕
+                <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="mt-4 space-y-3 text-sm leading-relaxed">
-              <p>
-                <strong>1. Beat the 120-Second Print Deadline:</strong> Each edition has{' '}
-                <strong>3 paragraphs</strong> with <strong>2 vocabulary tasks each</strong> (6
-                unique words total).
-              </p>
-              <p>
-                <strong>2. Guard Your 5 Newspaper Lives:</strong> Currently you have{' '}
-                <strong>{currentLives}/5</strong> lives. Wrong answers deduct 1 life and regenerate
-                1 every 10 minutes.
-              </p>
-            </div>
+            <ul className="mt-4 space-y-3 font-serif text-base leading-relaxed">
+              <li>
+                <strong>Beat the 120-second deadline.</strong> Each edition has 3 paragraphs with 2
+                blanks each: tap the word, proofread the spelling, then type the missing word.
+              </li>
+              <li>
+                <strong>Guard your 5 lives.</strong> A wrong answer costs 1 life. You have{' '}
+                <strong>{currentLives}/5</strong> now, and one life returns every 10 minutes.
+              </li>
+              <li>
+                <strong>Missing the deadline costs no life.</strong> Replaying a finished edition is
+                fine, but it earns 0 career points.
+              </li>
+            </ul>
 
             <button
+              type="button"
               onClick={() => setShowHowToPlay(false)}
-              className="mt-5 w-full py-2.5 bg-[#1E4D3B] text-[#F4EEDF] font-bold uppercase text-xs border border-[#29231C]"
+              className={btn('primary', 'mt-5 w-full')}
             >
-              Got It — Back to Newsroom
+              Got it, back to the newsroom
             </button>
           </div>
         </div>
       )}
-    </main>
+    </PaperPage>
   );
 }
