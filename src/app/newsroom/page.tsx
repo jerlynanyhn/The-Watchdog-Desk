@@ -45,6 +45,50 @@ interface NotificationItem {
   message: string;
   is_read: boolean;
   created_at: string;
+  opponent_name?: string;
+  challenger_name?: string;
+  duel_result?: string;
+  challenger_won?: boolean;
+  metadata?: {
+    opponent_name?: string;
+    challenger_name?: string;
+    duel_result?: string;
+    challenger_won?: boolean;
+  };
+}
+
+function formatNotifTime(dateString?: string): string {
+  if (!dateString) return 'Just now';
+  const d = new Date(dateString);
+  if (Number.isNaN(d.getTime())) return 'Just now';
+
+  const now = new Date();
+  const seconds = Math.max(0, Math.floor((now.getTime() - d.getTime()) / 1000));
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+
+  if (seconds < 60) return 'Just now';
+  if (sameDay && minutes < 60) return `${minutes}m ago`;
+  if (sameDay && hours < 24) return `${hours}h ago`;
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function getDuelDetails(n: NotificationItem) {
+  const challenger =
+    n.challenger_name || n.opponent_name || n.metadata?.challenger_name || n.metadata?.opponent_name || null;
+  const raw = (n.duel_result || n.metadata?.duel_result || '').toLowerCase();
+
+  let status: 'won' | 'lost' | null = null;
+  if (n.challenger_won === true || n.metadata?.challenger_won === true || raw === 'won' || raw === 'win') {
+    status = 'won';
+  } else if (n.challenger_won === false || n.metadata?.challenger_won === false || raw === 'lost' || raw === 'loss') {
+    status = 'lost';
+  }
+  return { challenger, status };
 }
 
 const EDITIONS_MAP = editionsData as unknown as Record<string, EditionItem>;
@@ -150,7 +194,7 @@ export default function NewsroomPage() {
 
     const { data: notifs } = await supabase
       .from('notifications')
-      .select('id, type, message, is_read, created_at')
+      .select('*')
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
       .limit(10);
@@ -186,6 +230,7 @@ export default function NewsroomPage() {
         .update({ is_read: true })
         .eq('user_id', profile.id)
         .eq('is_read', false);
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
     }
   }
 
@@ -226,33 +271,82 @@ export default function NewsroomPage() {
         </button>
 
         {showNotifs && (
-          <div className="absolute right-0 top-full z-40 mt-2 w-72 border-2 border-ink bg-paper p-3 shadow-[5px_5px_0_#101311] sm:w-80">
-            <div className="mb-2 flex items-center justify-between border-b border-ink pb-2">
-              <span className="font-display text-base font-bold uppercase tracking-wide">
-                Newsroom alerts
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowNotifs(false)}
-                className="grid h-8 w-8 place-items-center hover:bg-card"
-                aria-label="Close notifications"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+          <>
+            <div
+              className="fixed inset-0 z-30 bg-ink/25"
+              onClick={() => setShowNotifs(false)}
+              aria-hidden
+            />
+            <div className="fixed inset-x-3 top-28 z-40 border-2 border-ink bg-paper p-3 shadow-[5px_5px_0_#101311] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[26rem]">
+              <div className="mb-2 flex items-center justify-between border-b-2 border-ink pb-2">
+                <span className="font-display text-base font-bold uppercase tracking-wide">
+                  Newsroom alerts
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowNotifs(false)}
+                  className="grid h-8 w-8 place-items-center hover:bg-card"
+                  aria-label="Close notifications"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
 
-            {notifications.length === 0 ? (
-              <p className="py-4 text-center font-serif text-sm text-ink/70">No alerts yet.</p>
-            ) : (
-              <ul className="max-h-60 space-y-2 overflow-y-auto">
-                {notifications.map((n) => (
-                  <li key={n.id} className="border border-stroke bg-row p-2 font-serif text-sm">
-                    {n.message}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+              {notifications.length === 0 ? (
+                <p className="py-4 text-center font-serif text-sm text-ink/70">No alerts yet.</p>
+              ) : (
+                <ul className="max-h-[60vh] space-y-2 overflow-y-auto pr-1 sm:max-h-[26rem]">
+                  {notifications.map((n) => {
+                    const { challenger, status } = getDuelDetails(n);
+                    const isDuelType =
+                      n.type === 'duel_challenge' || n.type === 'rematch' || n.type === 'duel_result';
+                    const isDuel = isDuelType || Boolean(challenger) || Boolean(status);
+
+                    return (
+                      <li key={n.id} className="space-y-1 border border-stroke bg-row p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="border border-ink bg-card px-1.5 py-0.5 font-display text-xs font-bold uppercase tracking-wider">
+                            {n.type === 'lives_full' ? 'Lives restored' : isDuel ? '1v1 duel' : 'Alert'}
+                          </span>
+                          <span className="font-serif text-xs text-ink/60">
+                            {formatNotifTime(n.created_at)}
+                          </span>
+                        </div>
+
+                        {isDuel && (challenger || status) && (
+                          <p className="font-serif text-sm">
+                            {challenger && (
+                              <>
+                                Duelist: <strong>{challenger}</strong>
+                              </>
+                            )}
+                            {challenger && status && ' · '}
+                            {status && (
+                              <strong className={status === 'won' ? 'text-brand-green' : 'text-brand-red'}>
+                                {status === 'won' ? 'Won the duel' : 'Lost the duel'}
+                              </strong>
+                            )}
+                          </p>
+                        )}
+
+                        <p className="font-serif text-sm leading-snug">{n.message}</p>
+
+                        {isDuelType && (
+                          <Link
+                            href="/leaderboard"
+                            onClick={() => setShowNotifs(false)}
+                            className="inline-block font-display text-sm font-bold uppercase tracking-wider text-brand-red underline underline-offset-2"
+                          >
+                            View duel or rematch
+                          </Link>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </>
         )}
       </div>
 
@@ -366,7 +460,11 @@ export default function NewsroomPage() {
                         {edition.headline}
                       </h3>
 
-                      {isUnlocked ? (
+                      {isUnlocked && currentLives === 0 ? (
+                        <p className="mt-3 flex min-h-11 items-center justify-center border-2 border-stroke bg-panel/60 px-3 text-center font-display text-base font-bold uppercase tracking-wider text-ink/60">
+                          Out of lives
+                        </p>
+                      ) : isUnlocked ? (
                         <Link
                           href={`/play/${id}`}
                           className={btn(isDone ? 'outline' : 'primary', 'mt-3 w-full')}
@@ -416,16 +514,22 @@ export default function NewsroomPage() {
 
             <ul className="mt-4 space-y-3 font-serif text-base leading-relaxed">
               <li>
-                <strong>Beat the 120-second deadline.</strong> Each edition has 3 paragraphs with 2
-                blanks each: tap the word, proofread the spelling, then type the missing word.
+                <strong>1. Beat the 120-second deadline.</strong> Each edition has 3 paragraphs with
+                2 blanks each, 6 words in all.
               </li>
               <li>
-                <strong>Guard your 5 lives.</strong> A wrong answer costs 1 life. You have{' '}
-                <strong>{currentLives}/5</strong> now, and one life returns every 10 minutes.
+                <strong>2. Three tasks per edition.</strong> Paragraph 1: tap the right word.
+                Paragraph 2: spot and fix the misspelled words. Paragraph 3: type the missing words
+                from memory.
               </li>
               <li>
-                <strong>Missing the deadline costs no life.</strong> Replaying a finished edition is
-                fine, but it earns 0 career points.
+                <strong>3. Guard your 5 lives.</strong> A wrong answer costs 1 life and the Senior
+                Desk Editor reacts. You have <strong>{currentLives}/5</strong> now, and one life
+                returns every 10 minutes. Missing the deadline costs no life.
+              </li>
+              <li>
+                <strong>4. Practice in the Press Glossary.</strong> The quick drill earns bonus points
+                on new and familiar words. Replaying a finished edition earns 0 points.
               </li>
             </ul>
 
