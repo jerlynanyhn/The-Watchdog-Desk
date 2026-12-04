@@ -29,7 +29,7 @@ export default function LeaderboardPage() {
       data: { user },
     } = await supabase.auth.getUser();
     if (!user) {
-      router.push('/');
+      router.push('/auth');
       return;
     }
 

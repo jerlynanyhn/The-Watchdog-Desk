@@ -109,7 +109,7 @@ export default function PlayEditionPage({
       } = await supabase.auth.getUser();
 
       if (!user) {
-        router.replace('/');
+        router.replace('/auth');
         return;
       }
 
