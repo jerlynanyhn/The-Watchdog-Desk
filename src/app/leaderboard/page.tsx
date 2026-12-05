@@ -218,7 +218,7 @@ export default function LeaderboardPage() {
 
   if (loading || !me) {
     return (
-      <PaperPage>
+      <PaperPage ticker={false} masthead="md">
         <p role="status" className="py-16 text-center font-mono text-sm">
           Loading newsroom standings...
         </p>
@@ -230,7 +230,7 @@ export default function LeaderboardPage() {
   const [first, second, third] = editors;
 
   return (
-    <PaperPage>
+    <PaperPage ticker={false} masthead="md">
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         {/* Podium */}
         {editors.length > 0 && (
