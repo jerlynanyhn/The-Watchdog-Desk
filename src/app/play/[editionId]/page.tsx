@@ -304,7 +304,7 @@ export default function PlayEditionPage({
 
     const { data: profile, error: fetchErr } = await supabase
       .from('profiles')
-      .select('total_score, best_round_score, unlocked_editions, completed_editions, duel_wins')
+      .select('username, total_score, best_round_score, unlocked_editions, completed_editions, duel_wins')
       .eq('id', userId)
       .single();
     if (fetchErr) console.error('Profile fetch error:', fetchErr.message);
@@ -335,50 +335,30 @@ export default function PlayEditionPage({
       if (validDuel && duelRecord) {
         duelTarget = duelRecord.target_score;
 
-        const { data: priorWins } = await supabase
+        // The database decides win/lose and the bonus. We only send our score.
+        const { data: resolved, error: duelErr } = await supabase
           .from('press_duels')
-          .select('edition_id')
-          .eq('challenger_id', userId)
-          .eq('opponent_id', duelRecord.opponent_id)
-          .eq('status', 'won');
+          .update({ challenger_score: rawRoundScore })
+          .eq('id', duelId)
+          .eq('status', 'pending')
+          .select('status, bonus_awarded')
+          .single();
 
-        const wins = priorWins ?? [];
-        const alreadyBeatThisEdition = wins.some((w) => w.edition_id === duelRecord.edition_id);
-        const beatRival = rawRoundScore > duelRecord.target_score;
+        if (duelErr || !resolved) {
+          console.error('Duel update error:', duelErr?.message);
+        } else {
+          duelOutcome = resolved.status;
+          duelBonus = resolved.bonus_awarded ? SCORING.DUEL_BONUS : 0;
 
-        const { count: bonusesUsed } = await supabase
-          .from('press_duels')
-          .select('id', { count: 'exact', head: true })
-          .eq('challenger_id', userId)
-          .eq('bonus_awarded', true);
-
-        duelOutcome = beatRival ? 'won' : 'lost';
-        duelBonus =
-          beatRival &&
-          !alreadyBeatThisEdition &&
-          (bonusesUsed ?? 0) < SCORING.MAX_DUEL_BONUSES &&
-          duelRecord.target_score >= SCORING.MIN_GHOST_FOR_BONUS
-            ? SCORING.DUEL_BONUS
-            : 0;
-
-        const { error: duelErr } = await supabase
-          .from('press_duels')
-          .update({
-            challenger_score: rawRoundScore,
-            status: beatRival ? 'won' : 'lost',
-            bonus_awarded: duelBonus > 0,
-          })
-          .eq('id', duelId);
-        if (duelErr) console.error('Duel update error:', duelErr.message);
-
-        if (beatRival) {
-          const { error: notifErr } = await supabase.from('notifications').insert({
-            user_id: duelRecord.opponent_id,
-            type: 'rematch',
-            message: `Your Copy Desk Ghost (${duelRecord.target_score} pts) was defeated with ${rawRoundScore} pts!`,
-            reference_id: duelId,
-          });
-          if (notifErr) console.error('Notification error:', notifErr.message);
+          if (resolved.status === 'won') {
+            const { error: notifErr } = await supabase.from('notifications').insert({
+              user_id: duelRecord.opponent_id,
+              type: 'rematch',
+              message: `@${profile?.username ?? 'A rival'} beat your ghost on ${edition.category}: ${rawRoundScore} vs ${duelRecord.target_score} pts.`,
+              reference_id: duelId,
+            });
+            if (notifErr) console.error('Notification error:', notifErr.message);
+          }
         }
       }
     }
