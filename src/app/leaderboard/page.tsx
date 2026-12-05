@@ -1,103 +1,181 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
-import { ArrowLeft, CheckCircle2, Swords, Trophy } from 'lucide-react';
+import { CheckCircle2, Swords } from 'lucide-react';
 import editionsData from '@/data/editions.json';
 import { supabase } from '@/lib/supabase';
 import { SCORING, calculateRank } from '@/lib/gameRules';
 import { AvatarPortrait } from '@/components/AvatarPortrait';
+import { PaperPage } from '@/components/PaperPage';
+import { btn } from '@/lib/ui';
+
+interface EditionInfo {
+  category: string;
+  editionNumber: string;
+  headline: string;
+}
+
+interface PublicProfile {
+  id: string;
+  username: string;
+  avatar_id: string;
+  total_score: number;
+  best_round_score: number;
+  duel_wins: number;
+  created_at: string;
+}
+
+interface MyProfile extends PublicProfile {
+  unlocked_editions: string[] | null;
+}
+
+const EDITIONS = editionsData as unknown as Record<string, EditionInfo>;
+const DEFAULT_UNLOCKED = ['editorial-01', 'feature-01', 'entertainment-01'];
+const PUBLIC_COLUMNS =
+  'id, username, avatar_id, total_score, best_round_score, duel_wins, created_at';
+
+function PodiumSpot({
+  player,
+  place,
+  blockClass,
+}: {
+  player?: PublicProfile;
+  place: number;
+  blockClass: string;
+}) {
+  if (!player) return <div className="flex-1" aria-hidden />;
+  return (
+    <li className="flex flex-1 flex-col items-center text-center">
+      <AvatarPortrait avatarId={player.avatar_id} size="lg" />
+      <p className="mt-1 max-w-full truncate font-display text-base font-bold uppercase sm:text-lg">
+        @{player.username}
+      </p>
+      <p className="font-serif text-xs sm:text-sm">{calculateRank(player.total_score)}</p>
+      <div
+        className={`mt-2 flex w-full flex-col items-center justify-start border-2 border-stroke bg-row px-1 py-2 ${blockClass}`}
+      >
+        <p className="font-display text-xs uppercase">{player.total_score} pts</p>
+        <p className="font-display text-5xl font-bold leading-none sm:text-7xl">{place}</p>
+      </div>
+    </li>
+  );
+}
 
 export default function LeaderboardPage() {
   const router = useRouter();
-  const [me, setMe] = useState<any>(null);
-  const [editors, setEditors] = useState<any[]>([]);
-  const [wonEditionsByRival, setWonEditionsByRival] = useState<Record<string, Set<string>>>({});
+  const [me, setMe] = useState<MyProfile | null>(null);
+  const [editors, setEditors] = useState<PublicProfile[]>([]);
+  const [myRank, setMyRank] = useState<number | null>(null);
+  const [wonEditionsByRival, setWonEditionsByRival] = useState<Record<string, string[]>>({});
   const [bonusesUsed, setBonusesUsed] = useState(0);
-  const [selectedRival, setSelectedRival] = useState<any>(null);
+  const [selectedRival, setSelectedRival] = useState<PublicProfile | null>(null);
   const [selectedEdition, setSelectedEdition] = useState('editorial-01');
   const [creatingDuel, setCreatingDuel] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    loadLeaderboard();
-  }, []);
-
-  async function loadLeaderboard() {
+  const loadLeaderboard = useCallback(async () => {
     const {
       data: { user },
     } = await supabase.auth.getUser();
     if (!user) {
-      router.push('/auth');
+      router.replace('/auth');
       return;
     }
 
-    const { data: myProf } = await supabase.from('profiles').select('*').eq('id', user.id).single();
-    if (myProf) setMe(myProf);
-
-    const { data: allProfiles } = await supabase
+    const { data: myProf } = await supabase
       .from('profiles')
-      .select('*')
+      .select(`${PUBLIC_COLUMNS}, unlocked_editions`)
+      .eq('id', user.id)
+      .single();
+    if (myProf) setMe(myProf as MyProfile);
+
+    const { data: topProfiles } = await supabase
+      .from('profiles')
+      .select(PUBLIC_COLUMNS)
       .order('total_score', { ascending: false })
+      .order('created_at', { ascending: true })
       .limit(20);
 
-    setEditors(allProfiles || []);
+    const list = (topProfiles || []) as PublicProfile[];
+    setEditors(list);
 
-    // Track which specific editions have already been won against each rival
+    if (!list.some((p) => p.id === user.id) && myProf) {
+      const { count } = await supabase
+        .from('profiles')
+        .select('id', { count: 'exact', head: true })
+        .gt('total_score', myProf.total_score);
+      setMyRank((count ?? 0) + 1);
+    } else {
+      setMyRank(null);
+    }
+
     const { data: wonDuels } = await supabase
       .from('press_duels')
       .select('opponent_id, edition_id')
       .eq('challenger_id', user.id)
       .eq('status', 'won');
 
-    const map: Record<string, Set<string>> = {};
+    const map: Record<string, string[]> = {};
     for (const d of wonDuels || []) {
-      if (!map[d.opponent_id]) map[d.opponent_id] = new Set();
-      map[d.opponent_id].add(d.edition_id);
+      if (!map[d.opponent_id]) map[d.opponent_id] = [];
+      map[d.opponent_id].push(d.edition_id);
     }
     setWonEditionsByRival(map);
 
-    // Track lifetime duel bonuses awarded (max 4)
     const { count: bonusCount } = await supabase
       .from('press_duels')
       .select('id', { count: 'exact', head: true })
       .eq('challenger_id', user.id)
       .eq('bonus_awarded', true);
-
     setBonusesUsed(bonusCount ?? 0);
+
     setLoading(false);
+  }, [router]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (!cancelled) await loadLeaderboard();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [loadLeaderboard]);
+
+  function myUnlocked(): string[] {
+    return Array.isArray(me?.unlocked_editions) && me.unlocked_editions.length > 0
+      ? me.unlocked_editions
+      : DEFAULT_UNLOCKED;
   }
 
-  function bonusEligible(rival: any): boolean {
+  function availableEditions(rivalId: string): string[] {
+    const beaten = new Set(wonEditionsByRival[rivalId] || []);
+    return myUnlocked().filter((id) => !beaten.has(id));
+  }
+
+  function bonusEligible(rival: PublicProfile): boolean {
     return (
       bonusesUsed < SCORING.MAX_DUEL_BONUSES &&
       (rival.best_round_score || 0) >= SCORING.MIN_GHOST_FOR_BONUS
     );
   }
 
-  function getAvailableEditionsForRival(rivalId: string): string[] {
-    const unlocked: string[] =
-      Array.isArray(me?.unlocked_editions) && me.unlocked_editions.length > 0
-        ? me.unlocked_editions
-        : ['editorial-01', 'feature-01', 'entertainment-01'];
-
-    const beatenSet = wonEditionsByRival[rivalId] || new Set<string>();
-    return unlocked.filter((edId) => !beatenSet.has(edId));
-  }
-
-  function openDuelModal(rival: any) {
-    const available = getAvailableEditionsForRival(rival.id);
+  function openDuelModal(rival: PublicProfile) {
+    const available = availableEditions(rival.id);
     if (available.length === 0) return;
-
+    // eslint-disable-next-line react-hooks/purity -- runs in a click handler, not during render
     const randomEd = available[Math.floor(Math.random() * available.length)];
+    setErrorMsg(null);
     setSelectedEdition(randomEd);
     setSelectedRival(rival);
   }
 
-  async function handleStartGhostDuel() {
-    if (!me || !selectedRival) return;
+  async function startDuel() {
+    if (!me || !selectedRival || creatingDuel) return;
     setCreatingDuel(true);
+    setErrorMsg(null);
 
     const targetScore = Math.max(250, selectedRival.best_round_score || 300);
 
@@ -113,175 +191,162 @@ export default function LeaderboardPage() {
       .select()
       .single();
 
-    if (!error && duelRow) {
-      await supabase.from('notifications').insert({
-        user_id: selectedRival.id,
-        type: 'duel_challenge',
-        message: `@${me.username} challenged your Copy Desk Ghost (${targetScore} pts) on ${selectedEdition.toUpperCase()}!`,
-        reference_id: duelRow.id,
-      });
-
-      const params = new URLSearchParams({
-        duelId: duelRow.id,
-        targetScore: String(targetScore),
-        rival: selectedRival.username,
-      });
-      router.push(`/play/${selectedEdition}?${params.toString()}`);
-    } else {
+    if (error || !duelRow) {
+      console.error('Duel create error:', error?.message);
+      setErrorMsg('Could not start the duel. Please try again.');
       setCreatingDuel(false);
+      return;
     }
+
+    const params = new URLSearchParams({
+      duelId: duelRow.id,
+      targetScore: String(targetScore),
+      rival: selectedRival.username,
+    });
+    router.push(`/play/${selectedEdition}?${params.toString()}`);
   }
 
   if (loading || !me) {
     return (
-      <div className="min-h-screen bg-[#191410] text-[#F2EDE1] flex items-center justify-center font-mono">
-        Loading Newsroom Standings...
-      </div>
+      <PaperPage>
+        <p role="status" className="py-16 text-center font-mono text-sm">
+          Loading newsroom standings...
+        </p>
+      </PaperPage>
     );
   }
 
-  const assignedEditionObj = (editionsData as any)[selectedEdition];
-  const myUnlockedCount =
-    Array.isArray(me?.unlocked_editions) && me.unlocked_editions.length > 0
-      ? me.unlocked_editions.length
-      : 3;
+  const assigned = EDITIONS[selectedEdition];
+  const [first, second, third] = editors;
 
   return (
-    <main className="min-h-screen bg-[#191410] text-[#101311] p-4 md:p-6">
-      <div className="max-w-5xl mx-auto bg-[#F2EDE1] border-4 border-[#101311] shadow-[8px_8px_0px_#101311]">
-        <header className="p-5 border-b-4 border-[#101311] bg-[#EAE2D0] flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/newsroom"
-              className="px-3 py-2 bg-white hover:bg-[#101311] hover:text-white border-2 border-[#101311] text-xs font-bold flex items-center gap-1"
-            >
-              <ArrowLeft className="w-4 h-4" /> Newsroom
-            </Link>
-            <div>
-              <h1 className="font-serif text-2xl md:text-3xl font-black flex items-center gap-2">
-                <Trophy className="w-6 h-6 text-[#932A13]" /> NEWSROOM RANKINGS & 1V1 DUELS
-              </h1>
-              <p className="text-xs font-mono text-[#2C251E]">
-                Beat a rival’s Ghost (500+ pts) for a +150 pt Duel Bonus • up to 4 bonuses in total ({bonusesUsed}/4 used)
-              </p>
-            </div>
-          </div>
-        </header>
+    <PaperPage>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+        {/* Podium */}
+        {editors.length > 0 && (
+          <ol aria-label="Top three" className="flex items-end gap-2 sm:gap-4">
+            <PodiumSpot player={second} place={2} blockClass="h-28 sm:h-36" />
+            <PodiumSpot player={first} place={1} blockClass="h-40 sm:h-52" />
+            <PodiumSpot player={third} place={3} blockClass="h-24 sm:h-28" />
+          </ol>
+        )}
 
-        <section className="p-5 md:p-6 space-y-2.5">
-          {editors.map((ed, idx) => {
-            const isMe = ed.id === me.id;
-            const availableEditions = isMe ? [] : getAvailableEditionsForRival(ed.id);
-            const beatenCount = wonEditionsByRival[ed.id]?.size || 0;
-            const allUnlockedBeaten = availableEditions.length === 0;
-            const liveRank = calculateRank(ed.total_score || 0);
+        {/* Full list */}
+        <section className="border-2 border-stroke bg-card p-3" aria-label="All editors">
+          {editors.length === 0 && (
+            <p className="py-6 text-center font-serif text-sm">No editors on the board yet.</p>
+          )}
+          <ol className="space-y-2">
+            {editors.map((ed, idx) => {
+              const isMe = ed.id === me.id;
+              const left = isMe ? [] : availableEditions(ed.id);
+              const beaten = wonEditionsByRival[ed.id]?.length || 0;
+              return (
+                <li
+                  key={ed.id}
+                  className={`flex flex-wrap items-center justify-between gap-2 border-2 px-3 py-2 ${
+                    isMe ? 'border-ink bg-card' : 'border-stroke bg-row'
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="w-7 text-center font-display text-xl font-bold">
+                      {idx + 1}
+                    </span>
+                    <AvatarPortrait avatarId={ed.avatar_id} size="sm" />
+                    <div className="min-w-0">
+                      <p className="truncate font-display text-base font-bold uppercase">
+                        @{ed.username}
+                        {isMe && (
+                          <span className="ml-2 bg-ink px-1.5 py-0.5 text-[10px] text-paper">
+                            YOU
+                          </span>
+                        )}
+                      </p>
+                      <p className="font-serif text-xs">
+                        {calculateRank(ed.total_score)} • Ghost {ed.best_round_score || 0}
+                        {!isMe && ` • ${bonusEligible(ed) ? 'Bonus on' : 'No bonus'}`}
+                      </p>
+                    </div>
+                  </div>
 
-            return (
-              <div
-                key={ed.id}
-                className={`p-3.5 border-2 border-[#101311] flex flex-wrap items-center justify-between gap-3 ${
-                  isMe ? 'bg-[#EAE2D0]' : 'bg-white'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <span className="w-8 font-mono font-black text-base text-center">
-                    #{idx + 1}
-                  </span>
-                  <AvatarPortrait avatarId={ed.avatar_id} size="sm" />
-                  <div>
-                    <p className="font-bold text-sm">
-                      {ed.full_name}{' '}
-                      <span className="font-mono text-xs text-[#2C251E]">(@{ed.username})</span>
-                      {isMe && (
-                        <span className="ml-2 px-1.5 py-0.5 bg-[#101311] text-white text-[10px] font-mono">
-                          YOU
+                  <div className="flex items-center gap-3">
+                    <p className="font-display text-lg font-bold">{ed.total_score}</p>
+                    {!isMe &&
+                      (left.length === 0 ? (
+                        <span className="inline-flex items-center gap-1 border-2 border-stroke px-2 py-1 font-display text-xs uppercase">
+                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Cleared ({beaten})
                         </span>
-                      )}
-                    </p>
-                    <p className="font-mono text-[11px] text-[#1E4D3B] font-bold">
-                      {liveRank} • Ghost Best: {ed.best_round_score || 0} pts •{' '}
-                      {ed.duel_wins || 0} Duel Wins
-                      {!isMe && ` • ${bonusEligible(ed) ? 'Bonus available' : 'No bonus'}`}
-                    </p>
+                      ) : (
+                        <button
+                          onClick={() => openDuelModal(ed)}
+                          aria-label={`Duel ${ed.username}`}
+                          className={btn('danger', '!min-h-9 !px-3 !py-1 !text-sm')}
+                        >
+                          <Swords className="h-4 w-4" aria-hidden /> Duel
+                        </button>
+                      ))}
                   </div>
-                </div>
+                </li>
+              );
+            })}
+          </ol>
 
-                <div className="flex items-center gap-4">
-                  <div className="text-right font-mono">
-                    <p className="text-sm font-black">{ed.total_score} pts</p>
-                    <p className="text-[10px] text-gray-500">CAREER SCORE</p>
-                  </div>
-
-                  {!isMe &&
-                    (allUnlockedBeaten ? (
-                      <span className="px-3 py-2 bg-[#EAE2D0] text-[#1E4D3B] text-xs font-mono font-bold uppercase border-2 border-[#101311] flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Cleared ({beatenCount}/{myUnlockedCount})
-                      </span>
-                    ) : (
-                      <button
-                        onClick={() => openDuelModal(ed)}
-                        className="px-3 py-2 bg-[#932A13] hover:bg-[#7A210E] text-white text-xs font-bold uppercase border-2 border-[#101311] flex items-center gap-1.5"
-                      >
-                        <Swords className="w-3.5 h-3.5" /> Duel Ghost ({availableEditions.length} left)
-                      </button>
-                    ))}
-                </div>
-              </div>
-            );
-          })}
+          {myRank !== null && (
+            <p className="mt-3 flex items-center justify-between border-2 border-ink bg-card px-3 py-2 font-display text-base font-bold uppercase">
+              <span>
+                Your rank: #{myRank} (@{me.username})
+              </span>
+              <span>{me.total_score} pts</span>
+            </p>
+          )}
         </section>
       </div>
 
-      {/* 1v1 Ghost Duel Setup Modal */}
       {selectedRival && (
-        <div className="fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
-          <div className="max-w-md w-full bg-[#F2EDE1] border-4 border-[#101311] shadow-[8px_8px_0px_#101311] p-6">
-            <div className="flex justify-between items-center border-b-2 border-[#101311] pb-3">
-              <h2 className="font-serif text-xl font-black">1v1 Ghost Race Challenge</h2>
-              <button
-                onClick={() => setSelectedRival(null)}
-                className="px-2 py-0.5 bg-[#101311] text-white text-xs font-bold"
-              >
-                ✕
-              </button>
-            </div>
-
-            <p className="text-xs text-[#2C251E] mt-3 leading-relaxed">
-              You are challenging <strong>@{selectedRival.username}</strong>’s Copy Desk Ghost.
-              Score higher than{' '}
-              <strong>{Math.max(250, selectedRival.best_round_score || 300)} pts</strong> before the
-              120s deadline.{' '}
-              {bonusEligible(selectedRival) ? (
-                <>
-                  Win to earn a <strong>+150 pt Duel Bonus</strong>!
-                </>
-              ) : (
-                <span className="font-bold text-[#932A13]">
-                  No bonus for this duel (ghost too weak or bonus limit reached).
-                </span>
-              )}
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="1v1 ghost race challenge"
+        >
+          <div className="w-full max-w-md border-2 border-ink bg-paper p-6">
+            <h2 className="font-display text-2xl font-bold uppercase">1v1 ghost race</h2>
+            <p className="mt-2 font-serif text-sm leading-relaxed">
+              You are challenging <strong>@{selectedRival.username}</strong>&rsquo;s ghost. Score
+              higher than <strong>{Math.max(250, selectedRival.best_round_score || 300)} pts</strong>{' '}
+              before the 120s deadline.{' '}
+              {bonusEligible(selectedRival)
+                ? `You can earn a +${SCORING.DUEL_BONUS} pt duel bonus.`
+                : 'No bonus for this duel (ghost too weak or bonus limit reached), but you can still duel for fun.'}{' '}
+              Wrong answers cost lives, same as a normal round.
             </p>
 
-            <div className="mt-4 p-3 bg-white border-2 border-[#101311] font-mono text-xs">
-              <p className="text-[10px] uppercase text-gray-500 font-bold">
-                Randomly Assigned Unbeaten Edition:
+            <div className="mt-4 border-2 border-stroke bg-card p-3">
+              <p className="font-display text-xs uppercase tracking-wide">
+                Randomly assigned unbeaten edition
               </p>
-              <p className="font-bold text-[#101311] mt-1">
-                {assignedEditionObj?.category} — {assignedEditionObj?.editionNumber}:{' '}
-                {assignedEditionObj?.headline}
+              <p className="mt-1 font-serif text-sm font-medium">
+                {assigned?.category} • {assigned?.editionNumber}: {assigned?.headline}
               </p>
             </div>
 
-            <button
-              disabled={creatingDuel}
-              onClick={handleStartGhostDuel}
-              className="mt-5 w-full py-3 bg-[#932A13] text-white font-bold uppercase text-xs border-2 border-[#101311] shadow-[3px_3px_0px_#101311]"
-            >
-              {creatingDuel ? 'Preparing Copy Desk...' : 'Start 1v1 Ghost Duel →'}
-            </button>
+            {errorMsg && (
+              <p role="alert" className="mt-3 border-2 border-brand-red px-3 py-2 font-serif text-sm text-brand-red">
+                {errorMsg}
+              </p>
+            )}
+
+            <div className="mt-5 flex gap-2">
+              <button disabled={creatingDuel} onClick={startDuel} className={btn('danger', 'flex-1')}>
+                {creatingDuel ? 'Preparing...' : 'Start duel'}
+              </button>
+              <button onClick={() => setSelectedRival(null)} className={btn('outline')}>
+                Cancel
+              </button>
+            </div>
           </div>
         </div>
       )}
-    </main>
+    </PaperPage>
   );
 }
