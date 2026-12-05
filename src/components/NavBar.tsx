@@ -6,6 +6,7 @@ import { useSyncExternalStore, type ReactNode } from 'react';
 import { User } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { btn } from '@/lib/ui';
+import { NavActions } from './NavActions';
 
 const TABS = [
   { href: '/newsroom', label: 'Newsroom' },
@@ -66,7 +67,7 @@ export function NavBar({ actions }: { actions?: ReactNode }) {
         })}
       </ul>
       <div className="flex shrink-0 items-center gap-2 py-1.5">
-        {actions}
+        {actions ?? <NavActions />}
         <Link
           href="/profile"
           aria-label="My Press ID"
