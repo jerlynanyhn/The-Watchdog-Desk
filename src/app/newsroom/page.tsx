@@ -236,7 +236,7 @@ export default function NewsroomPage() {
 
   if (loading || !profile) {
     return (
-      <PaperPage>
+      <PaperPage ticker={false} masthead="md">
         <p className="animate-pulse py-16 text-center font-serif text-lg" role="status">
           Preparing the newsroom...
         </p>
