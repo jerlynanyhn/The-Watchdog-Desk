@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import type { ProfileRow } from '@/types/database';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, BookOpen, CheckCircle2, Clock, Sparkles, XCircle } from 'lucide-react';
@@ -19,12 +20,54 @@ interface WordEntry {
   category: string;
 }
 
+interface GlossaryProgressRow {
+  word_id: string;
+  mastery_tier: 'new' | 'familiar' | 'mastered';
+  next_review_at: string | null;
+}
+
+interface EditionData {
+  category: string;
+  paragraphs: ParagraphData[];
+}
+
+interface ParagraphData {
+  blanks?: VocabularyItem[];
+  targets?: VocabularyItem[];
+}
+
+interface VocabularyItem {
+  wordId: string;
+  answer: string;
+  phonetic?: string;
+  partOfSpeech?: string;
+  definition: string;
+  synonyms?: string[];
+  example: string;
+}
+
 export default function GlossaryPage() {
   const router = useRouter();
   const [userId, setUserId] = useState<string | null>(null);
-  const [profile, setProfile] = useState<any>(null);
-  const [progressMap, setProgressMap] = useState<Record<string, any>>({});
-  const [allWords, setAllWords] = useState<WordEntry[]>([]);
+  const [profile, setProfile] = useState<ProfileRow | null>(null);
+  const [progressMap, setProgressMap] = useState<Record<string, GlossaryProgressRow>>({});
+
+  const allWords: WordEntry[] = Object.values(editionsData as Record<string, EditionData>).flatMap(
+    (ed) =>
+      ed.paragraphs.flatMap((p) =>
+        (p.blanks || p.targets || []).map((item) => ({
+          wordId: item.wordId,
+          answer: item.answer,
+          phonetic: item.phonetic || '',
+          partOfSpeech: item.partOfSpeech || 'Term',
+          definition: item.definition,
+          synonyms: item.synonyms || [],
+          example: item.example,
+          category: ed.category,
+        }))
+      )
+  );
+
   const [filterTier, setFilterTier] = useState<'all' | 'new' | 'familiar' | 'mastered'>('all');
 
   // Quick Practice Drill state
@@ -33,41 +76,24 @@ export default function GlossaryPage() {
   const [drillFeedback, setDrillFeedback] = useState<string>('');
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    // Flatten all words from editions.json
-    const extracted: WordEntry[] = [];
-    Object.values(editionsData as any).forEach((ed: any) => {
-      ed.paragraphs.forEach((p: any) => {
-        const items = p.blanks || p.targets || [];
-        items.forEach((item: any) => {
-          extracted.push({
-            wordId: item.wordId,
-            answer: item.answer,
-            phonetic: item.phonetic || '',
-            partOfSpeech: item.partOfSpeech || 'Term',
-            definition: item.definition,
-            synonyms: item.synonyms || [],
-            example: item.example,
-            category: ed.category,
-          });
-        });
-      });
-    });
-    setAllWords(extracted);
-    loadGlossaryData();
-  }, []);
-
-  async function loadGlossaryData() {
+  const loadGlossaryData = useCallback(async () => {
     const {
       data: { user },
     } = await supabase.auth.getUser();
+
     if (!user) {
       router.push('/');
       return;
     }
+
     setUserId(user.id);
 
-    const { data: prof } = await supabase.from('profiles').select('*').eq('id', user.id).single();
+    const { data: prof } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', user.id)
+      .single();
+
     if (prof) setProfile(prof);
 
     const { data: rows } = await supabase
@@ -75,13 +101,23 @@ export default function GlossaryPage() {
       .select('*')
       .eq('user_id', user.id);
 
-    const map: Record<string, any> = {};
+    const map: Record<string, GlossaryProgressRow> = {};
+
     (rows || []).forEach((r) => {
       map[r.word_id] = r;
     });
+
     setProgressMap(map);
     setLoading(false);
-  }
+  }, [router]);
+
+  useEffect(() => {
+    async function initializeGlossary() {
+      await loadGlossaryData();
+    }
+
+    void initializeGlossary();
+  }, [loadGlossaryData]);
 
   function startQuickDrill(word: WordEntry) {
     // Pick 3 random distractor definitions from other words
@@ -99,53 +135,71 @@ export default function GlossaryPage() {
 
   async function handleDrillAnswer(selectedDef: string) {
     if (!drillWord || !userId || !profile) return;
+
     const record = progressMap[drillWord.wordId];
     const currentTier = record?.mastery_tier || 'new';
     const isCorrect = selectedDef === drillWord.definition;
 
+    // Cooldown: a Familiar word cannot be drilled again until its time is up
+    const notDue =
+      currentTier === 'familiar' &&
+      record?.next_review_at &&
+      new Date(record.next_review_at).getTime() > Date.now();
+    if (notDue) {
+      setDrillFeedback('This word is on cooldown. Come back when it shows "Due now".');
+      return;
+    }
+
     let nextTier = currentTier;
     let bonusPts = 0;
+    let nextReview = new Date().toISOString();
 
     if (isCorrect) {
       if (currentTier === 'new') {
         nextTier = 'familiar';
-        bonusPts = 25;
+        bonusPts = 15;
+        nextReview = new Date(Date.now() + 15 * 60000).toISOString();
       } else if (currentTier === 'familiar') {
         nextTier = 'mastered';
-        bonusPts = 50;
-      } else {
-        bonusPts = 10;
-      }
+        bonusPts = 25;
+      } // mastered: stays mastered, 0 pts
       setDrillFeedback(
-        `Correct! "${drillWord.answer}" promoted to ${nextTier.toUpperCase()} (+${bonusPts} pts). Next review unlocked in 15 mins.`
+        bonusPts > 0
+          ? `Correct! "${drillWord.answer}" is now ${nextTier.toUpperCase()} (+${bonusPts} pts).`
+          : `Correct! "${drillWord.answer}" stays MASTERED (no extra points).`
       );
     } else {
-      // Spaced-repetition demotion rule on failure
-      nextTier = currentTier === 'mastered' ? 'familiar' : 'new';
+      if (currentTier === 'mastered') {
+        nextTier = 'familiar';
+        nextReview = new Date(Date.now() + 15 * 60000).toISOString();
+      } else if (currentTier === 'familiar') {
+        nextReview = new Date(Date.now() + 15 * 60000).toISOString();
+      }
       setDrillFeedback(
-        `Incorrect. "${drillWord.answer}" means: "${drillWord.definition}". Tier adjusted to ${nextTier.toUpperCase()}.`
+        `Incorrect. "${drillWord.answer}" means: "${drillWord.definition}". Tier is now ${nextTier.toUpperCase()}.`
       );
     }
-
-    const nextReview = new Date(Date.now() + 15 * 60000).toISOString(); // 15-min anti-spam cooldown
 
     await supabase
       .from('glossary_progress')
       .update({
         mastery_tier: nextTier,
         next_review_at: nextReview,
+        last_reviewed_at: new Date().toISOString(),
       })
       .eq('user_id', userId)
       .eq('word_id', drillWord.wordId);
 
     if (bonusPts > 0) {
-      const newTotal = profile.total_score + bonusPts;
+      const { data: fresh } = await supabase
+        .from('profiles')
+        .select('total_score')
+        .eq('id', userId)
+        .single();
+      const newTotal = (fresh?.total_score ?? profile.total_score) + bonusPts;
       await supabase
         .from('profiles')
-        .update({
-          total_score: newTotal,
-          editorial_rank: calculateRank(newTotal),
-        })
+        .update({ total_score: newTotal, editorial_rank: calculateRank(newTotal) })
         .eq('id', userId);
     }
 
@@ -227,7 +281,7 @@ export default function GlossaryPage() {
                 const prog = progressMap[word.wordId];
                 const tier = prog?.mastery_tier || 'new';
                 const cooldownLeftMs = prog?.next_review_at
-                  ? new Date(prog.next_review_at).getTime() - Date.now()
+                  ? new Date(prog.next_review_at).getTime() - new Date().getTime()
                   : 0;
                 const onCooldown = cooldownLeftMs > 0;
                 const minsLeft = Math.ceil(cooldownLeftMs / 60000);
@@ -263,7 +317,7 @@ export default function GlossaryPage() {
                         {word.definition}
                       </p>
                       <p className="text-[11px] italic text-[#2C251E] mt-2 bg-[#F7F3EA] p-2 border-l-2 border-[#101311]">
-                        "{word.example}"
+                        &quot;{word.example}&quot;
                       </p>
                     </div>
 
