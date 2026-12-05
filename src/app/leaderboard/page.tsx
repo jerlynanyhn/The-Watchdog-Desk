@@ -24,16 +24,15 @@ interface PublicProfile {
   best_round_score: number;
   duel_wins: number;
   created_at: string;
-}
-
-interface MyProfile extends PublicProfile {
   unlocked_editions: string[] | null;
 }
+
+type MyProfile = PublicProfile;
 
 const EDITIONS = editionsData as unknown as Record<string, EditionInfo>;
 const DEFAULT_UNLOCKED = ['editorial-01', 'feature-01', 'entertainment-01'];
 const PUBLIC_COLUMNS =
-  'id, username, avatar_id, total_score, best_round_score, duel_wins, created_at';
+  'id, username, avatar_id, total_score, best_round_score, duel_wins, created_at, unlocked_editions';
 
 function PodiumSpot({
   player,
@@ -86,7 +85,7 @@ export default function LeaderboardPage() {
 
     const { data: myProf } = await supabase
       .from('profiles')
-      .select(`${PUBLIC_COLUMNS}, unlocked_editions`)
+      .select(PUBLIC_COLUMNS)
       .eq('id', user.id)
       .single();
     if (myProf) setMe(myProf as MyProfile);
@@ -150,9 +149,15 @@ export default function LeaderboardPage() {
       : DEFAULT_UNLOCKED;
   }
 
+  // Editions both players have unlocked, minus ones already beaten against this rival.
   function availableEditions(rivalId: string): string[] {
     const beaten = new Set(wonEditionsByRival[rivalId] || []);
-    return myUnlocked().filter((id) => !beaten.has(id));
+    const rival = editors.find((p) => p.id === rivalId);
+    const theirRaw = rival?.unlocked_editions;
+    const theirs = new Set(
+      Array.isArray(theirRaw) && theirRaw.length > 0 ? theirRaw : DEFAULT_UNLOCKED,
+    );
+    return myUnlocked().filter((id) => theirs.has(id) && !beaten.has(id));
   }
 
   function bonusEligible(rival: PublicProfile): boolean {
@@ -177,7 +182,8 @@ export default function LeaderboardPage() {
     setCreatingDuel(true);
     setErrorMsg(null);
 
-    const targetScore = Math.max(250, selectedRival.best_round_score || 300);
+    // Display value only. The database sets the real target when the duel is created.
+    const targetScore = Math.max(250, selectedRival.best_round_score || 0);
 
     const { data: duelRow, error } = await supabase
       .from('press_duels')
@@ -193,14 +199,18 @@ export default function LeaderboardPage() {
 
     if (error || !duelRow) {
       console.error('Duel create error:', error?.message);
-      setErrorMsg('Could not start the duel. Please try again.');
+      setErrorMsg(
+        error?.message?.includes('slow down')
+          ? 'Wait 30 seconds before challenging this rival again.'
+          : 'Could not start the duel. Please try again.',
+      );
       setCreatingDuel(false);
       return;
     }
 
     const params = new URLSearchParams({
       duelId: duelRow.id,
-      targetScore: String(targetScore),
+      targetScore: String(duelRow.target_score),
       rival: selectedRival.username,
     });
     router.push(`/play/${selectedEdition}?${params.toString()}`);
@@ -313,7 +323,7 @@ export default function LeaderboardPage() {
             <h2 className="font-display text-2xl font-bold uppercase">1v1 ghost race</h2>
             <p className="mt-2 font-serif text-sm leading-relaxed">
               You are challenging <strong>@{selectedRival.username}</strong>&rsquo;s ghost. Score
-              higher than <strong>{Math.max(250, selectedRival.best_round_score || 300)} pts</strong>{' '}
+              higher than <strong>{Math.max(250, selectedRival.best_round_score || 0)} pts</strong>{' '}
               before the 120s deadline.{' '}
               {bonusEligible(selectedRival)
                 ? `You can earn a +${SCORING.DUEL_BONUS} pt duel bonus.`
@@ -323,7 +333,7 @@ export default function LeaderboardPage() {
 
             <div className="mt-4 border-2 border-stroke bg-card p-3">
               <p className="font-display text-xs uppercase tracking-wide">
-                Randomly assigned unbeaten edition
+                Random edition you both unlocked
               </p>
               <p className="mt-1 font-serif text-sm font-medium">
                 {assigned?.category} • {assigned?.editionNumber}: {assigned?.headline}
