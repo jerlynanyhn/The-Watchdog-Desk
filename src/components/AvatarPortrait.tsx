@@ -6,13 +6,13 @@ import { useState } from 'react';
 export const PRESET_AVATARS = {
   Male: [
     { id: 'M1', label: 'Blond reporter', badge: 'M1', bg: 'bg-[#1E4D3B] text-[#F2EDE1]' },
-    { id: 'M2', label: 'Curly-haired fact-checker', badge: 'M2', bg: 'bg-[#2C251E] text-[#F2EDE1]' },
-    { id: 'M3', label: 'Bespectacled columnist', badge: 'M3', bg: 'bg-[#932A13] text-[#F2EDE1]' },
+    { id: 'M2', label: 'Bespectacled fact-checker', badge: 'M2', bg: 'bg-[#2C251E] text-[#F2EDE1]' },
+    { id: 'M3', label: 'Brown-haired columnist', badge: 'M3', bg: 'bg-[#932A13] text-[#F2EDE1]' },
   ],
   Female: [
-    { id: 'F1', label: 'Ponytail reporter', badge: 'F1', bg: 'bg-[#932A13] text-[#F2EDE1]' },
-    { id: 'F2', label: 'Bespectacled fact-checker', badge: 'F2', bg: 'bg-[#1E4D3B] text-[#F2EDE1]' },
-    { id: 'F3', label: 'Braided columnist', badge: 'F3', bg: 'bg-[#2C251E] text-[#F2EDE1]' },
+    { id: 'F1', label: 'Long-haired bespectacled reporter', badge: 'F1', bg: 'bg-[#932A13] text-[#F2EDE1]' },
+    { id: 'F2', label: 'Headband fact-checker', badge: 'F2', bg: 'bg-[#1E4D3B] text-[#F2EDE1]' },
+    { id: 'F3', label: 'Short-haired columnist', badge: 'F3', bg: 'bg-[#2C251E] text-[#F2EDE1]' },
   ],
 };
 
@@ -35,7 +35,7 @@ export function AvatarPortrait({
     return (
       <div
         style={{ width: px, height: px }}
-        className={`${found.bg} flex shrink-0 select-none items-center justify-center rounded-full border-2 border-ink font-mono text-xs font-bold`}
+        className={`${found.bg} flex shrink-0 select-none items-center justify-center rounded-full border-2 border-ink font-display text-xs font-bold`}
         title={found.label}
       >
         {found.badge}
