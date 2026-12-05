@@ -45,17 +45,17 @@ function PodiumSpot({
 }) {
   if (!player) return <div className="flex-1" aria-hidden />;
   return (
-    <li className="flex flex-1 flex-col items-center text-center">
+    <li className="flex min-w-0 flex-1 flex-col items-center text-center">
       <AvatarPortrait avatarId={player.avatar_id} size="lg" />
-      <p className="mt-1 max-w-full truncate font-display text-base font-bold uppercase sm:text-lg">
+      <p className="mt-2 max-w-full truncate font-display text-lg font-semibold uppercase">
         @{player.username}
       </p>
-      <p className="font-serif text-xs sm:text-sm">{calculateRank(player.total_score)}</p>
+      <p className="font-display text-sm font-medium">{calculateRank(player.total_score)}</p>
       <div
-        className={`mt-2 flex w-full flex-col items-center justify-start border-2 border-stroke bg-row px-1 py-2 ${blockClass}`}
+        className={`mt-2 flex w-full flex-col items-center justify-start border-2 border-stroke bg-row px-1 py-3 ${blockClass}`}
       >
-        <p className="font-display text-xs uppercase">{player.total_score} pts</p>
-        <p className="font-display text-5xl font-bold leading-none sm:text-7xl">{place}</p>
+        <p className="font-display text-base font-medium uppercase">{player.total_score} pts</p>
+        <p className="font-display text-6xl font-bold leading-none sm:text-7xl">{place}</p>
       </div>
     </li>
   );
@@ -219,7 +219,7 @@ export default function LeaderboardPage() {
   if (loading || !me) {
     return (
       <PaperPage ticker={false} masthead="md">
-        <p role="status" className="py-16 text-center font-mono text-sm">
+        <p role="status" className="py-16 text-center font-display text-base font-medium">
           Loading newsroom standings...
         </p>
       </PaperPage>
@@ -231,66 +231,87 @@ export default function LeaderboardPage() {
 
   return (
     <PaperPage ticker={false} masthead="md">
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-        {/* Podium */}
-        {editors.length > 0 && (
-          <ol aria-label="Top three" className="flex items-end gap-2 sm:gap-4">
-            <PodiumSpot player={second} place={2} blockClass="h-28 sm:h-36" />
-            <PodiumSpot player={first} place={1} blockClass="h-40 sm:h-52" />
-            <PodiumSpot player={third} place={3} blockClass="h-24 sm:h-28" />
-          </ol>
-        )}
-
-        {/* Full list */}
-        <section className="border-2 border-stroke bg-card p-3" aria-label="All editors">
-          {editors.length === 0 && (
-            <p className="py-6 text-center font-serif text-sm">No editors on the board yet.</p>
+      <div className="grid gap-6 lg:h-[640px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+        {/* Podium: same height as the list on desktop */}
+        <section
+          aria-label="Top three"
+          className="flex flex-col justify-end border-2 border-stroke bg-card p-4 lg:h-full"
+        >
+          {editors.length > 0 && (
+            <ol className="flex items-end gap-2 sm:gap-4">
+              <PodiumSpot player={second} place={2} blockClass="h-40 lg:h-[300px]" />
+              <PodiumSpot player={first} place={1} blockClass="h-56 lg:h-[400px]" />
+              <PodiumSpot player={third} place={3} blockClass="h-32 lg:h-[240px]" />
+            </ol>
           )}
-          <ol className="space-y-2">
+        </section>
+
+        {/* Scrollable full list */}
+        <section
+          className="flex min-h-0 flex-col border-2 border-stroke bg-card p-3 lg:h-full"
+          aria-label="All editors"
+        >
+          {editors.length === 0 && (
+            <p className="py-6 text-center font-display text-base font-medium">
+              No editors on the board yet.
+            </p>
+          )}
+          <ol className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1 max-lg:max-h-[560px]">
             {editors.map((ed, idx) => {
               const isMe = ed.id === me.id;
               const left = isMe ? [] : availableEditions(ed.id);
               const beaten = wonEditionsByRival[ed.id]?.length || 0;
+              const ghost = Math.max(250, ed.best_round_score || 0);
               return (
                 <li
                   key={ed.id}
-                  className={`flex flex-wrap items-center justify-between gap-2 border-2 px-3 py-2 ${
+                  className={`flex flex-wrap items-center justify-between gap-3 border-2 px-4 py-4 ${
                     isMe ? 'border-ink bg-card' : 'border-stroke bg-row'
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <span className="w-7 text-center font-display text-xl font-bold">
+                    <span className="w-8 text-center font-display text-2xl font-bold">
                       {idx + 1}
                     </span>
                     <AvatarPortrait avatarId={ed.avatar_id} size="sm" />
                     <div className="min-w-0">
-                      <p className="truncate font-display text-base font-bold uppercase">
+                      <p className="truncate font-display text-lg font-semibold uppercase">
                         @{ed.username}
                         {isMe && (
-                          <span className="ml-2 bg-ink px-1.5 py-0.5 text-[10px] text-paper">
-                            YOU
-                          </span>
+                          <span className="ml-2 bg-ink px-1.5 py-0.5 text-xs text-paper">YOU</span>
                         )}
                       </p>
-                      <p className="font-serif text-xs">
-                        {calculateRank(ed.total_score)} • Ghost {ed.best_round_score || 0}
-                        {!isMe && ` • ${bonusEligible(ed) ? 'Bonus on' : 'No bonus'}`}
+                      <p className="font-display text-sm font-medium tracking-wide">
+                        {calculateRank(ed.total_score)}
+                      </p>
+                      <p className="font-display text-sm font-medium tracking-wide">
+                        {isMe ? (
+                          <>Your ghost: {ghost} pts</>
+                        ) : (
+                          <>
+                            Ghost to beat: {ghost} pts
+                            <span className="mx-1.5">&bull;</span>
+                            <span className={bonusEligible(ed) ? 'text-brand-green' : 'text-brand-red'}>
+                              {bonusEligible(ed) ? `Bonus +${SCORING.DUEL_BONUS}` : 'No bonus'}
+                            </span>
+                          </>
+                        )}
                       </p>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <p className="font-display text-lg font-bold">{ed.total_score}</p>
+                    <p className="font-display text-xl font-bold">{ed.total_score}</p>
                     {!isMe &&
                       (left.length === 0 ? (
-                        <span className="inline-flex items-center gap-1 border-2 border-stroke px-2 py-1 font-display text-xs uppercase">
-                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Cleared ({beaten})
+                        <span className="inline-flex items-center gap-1 border-2 border-stroke px-3 py-2 font-display text-sm font-medium uppercase">
+                          <CheckCircle2 className="h-4 w-4" aria-hidden /> Cleared ({beaten})
                         </span>
                       ) : (
                         <button
                           onClick={() => openDuelModal(ed)}
                           aria-label={`Duel ${ed.username}`}
-                          className={btn('danger', '!min-h-9 !px-3 !py-1 !text-sm')}
+                          className={btn('danger', '!min-h-10 !px-4 !py-2 !text-base font-display font-medium')}
                         >
                           <Swords className="h-4 w-4" aria-hidden /> Duel
                         </button>
@@ -302,7 +323,7 @@ export default function LeaderboardPage() {
           </ol>
 
           {myRank !== null && (
-            <p className="mt-3 flex items-center justify-between border-2 border-ink bg-card px-3 py-2 font-display text-base font-bold uppercase">
+            <p className="mt-3 flex items-center justify-between border-2 border-ink bg-card px-3 py-2 font-display text-base font-semibold uppercase">
               <span>
                 Your rank: #{myRank} (@{me.username})
               </span>
@@ -321,9 +342,9 @@ export default function LeaderboardPage() {
         >
           <div className="w-full max-w-md border-2 border-ink bg-paper p-6">
             <h2 className="font-display text-2xl font-bold uppercase">1v1 ghost race</h2>
-            <p className="mt-2 font-serif text-sm leading-relaxed">
-              You are challenging <strong>@{selectedRival.username}</strong>&rsquo;s ghost. Score
-              higher than <strong>{Math.max(250, selectedRival.best_round_score || 0)} pts</strong>{' '}
+            <p className="mt-3 font-display text-[17px] font-normal leading-relaxed tracking-wide">
+              You are challenging <strong className="font-semibold">@{selectedRival.username}</strong>&rsquo;s ghost. Score
+              higher than <strong className="font-semibold">{Math.max(250, selectedRival.best_round_score || 0)} pts</strong>{' '}
               before the 120s deadline.{' '}
               {bonusEligible(selectedRival)
                 ? `You can earn a +${SCORING.DUEL_BONUS} pt duel bonus.`
@@ -332,25 +353,28 @@ export default function LeaderboardPage() {
             </p>
 
             <div className="mt-4 border-2 border-stroke bg-card p-3">
-              <p className="font-display text-xs uppercase tracking-wide">
+              <p className="font-display text-sm font-semibold uppercase tracking-wide">
                 Random edition you both unlocked
               </p>
-              <p className="mt-1 font-serif text-sm font-medium">
-                {assigned?.category} • {assigned?.editionNumber}: {assigned?.headline}
+              <p className="mt-2 font-display text-sm font-semibold uppercase tracking-wide text-brand-red">
+                {assigned?.category} • {assigned?.editionNumber}
+              </p>
+              <p className="mt-1 font-serif text-lg font-semibold leading-snug text-ink">
+                {assigned?.headline}
               </p>
             </div>
 
             {errorMsg && (
-              <p role="alert" className="mt-3 border-2 border-brand-red px-3 py-2 font-serif text-sm text-brand-red">
+              <p role="alert" className="mt-3 border-2 border-brand-red px-3 py-2 font-display text-base font-medium text-brand-red">
                 {errorMsg}
               </p>
             )}
 
             <div className="mt-5 flex gap-2">
-              <button disabled={creatingDuel} onClick={startDuel} className={btn('danger', 'flex-1')}>
+              <button disabled={creatingDuel} onClick={startDuel} className={btn('danger', 'flex-1 font-display font-medium')}>
                 {creatingDuel ? 'Preparing...' : 'Start duel'}
               </button>
-              <button onClick={() => setSelectedRival(null)} className={btn('outline')}>
+              <button onClick={() => setSelectedRival(null)} className={btn('outline', 'font-display font-medium')}>
                 Cancel
               </button>
             </div>
