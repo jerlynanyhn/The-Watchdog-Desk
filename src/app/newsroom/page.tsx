@@ -163,9 +163,12 @@ export default function NewsroomPage() {
       {/* Welcome card */}
       <section className="flex flex-col gap-3 border-2 border-ink bg-card px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <div>
-          <h1 className="font-display text-2xl font-bold uppercase leading-tight tracking-wide sm:text-3xl">
-            Welcome back, {displayName}
-          </h1>
+        <h1 className="font-display text-2xl font-bold uppercase leading-tight tracking-wide sm:text-3xl">
+  {(profile.completed_editions?.length ?? 0) === 0 && profile.total_score === 0
+    ? 'Welcome'
+    : 'Welcome back'}
+  , {displayName}
+</h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 font-display text-base font-semibold uppercase tracking-wider text-ink">
             <span className="inline-flex items-center gap-1.5">
               <Medal className="h-5 w-5 text-brand-red" aria-hidden />
