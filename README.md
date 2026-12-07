@@ -18,6 +18,50 @@ Supabase (Auth + Postgres + Row Level Security).
 - **Profile (Press ID):** portrait picker and achievements.
 - **Account recovery:** security-question reset that does not reveal whether an account exists.
 
+## Architecture
+
+The app follows a **three-tier architecture**, with Supabase acting as a Backend-as-a-Service
+for the data tier.
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│ 1. PRESENTATION TIER (browser)                              │
+│    Next.js App Router pages + React components + Tailwind   │
+│    Game UI, timer, lives, scoring display, sound            │
+└───────────────┬─────────────────────────────┬───────────────┘
+                │ Supabase client             │ fetch /api/recovery/*
+                │ (anon key, RLS applies)     │
+┌───────────────▼─────────────┐   ┌───────────▼───────────────┐
+│ 2. APPLICATION TIER         │   │ Next.js server routes     │
+│    Business rules:          │   │ Account recovery, using   │
+│    - round logic (client)   │   │ the server-only           │
+│    - duel rules (Postgres   │   │ service-role key          │
+│      triggers)              │   │                           │
+└───────────────┬─────────────┘   └───────────┬───────────────┘
+                │                             │
+┌───────────────▼─────────────────────────────▼───────────────┐
+│ 3. DATA TIER (Supabase)                                     │
+│    Postgres tables + Row Level Security + Auth              │
+│    profiles, glossary progress, duels, notifications,       │
+│    recovery data                                            │
+└─────────────────────────────────────────────────────────────┘
+```
+
+| Tier | What it does | Where it lives |
+|---|---|---|
+| Presentation | Pages, components, styling, sound | `src/app`, `src/components`, `public` |
+| Application | Game rules, scoring, recovery, duel decisions | `src/lib`, `src/app/api/recovery/*`, `supabase/duel-rules.sql` |
+| Data | Storage, authentication, access control | Supabase (Postgres, Auth, RLS) |
+
+**Design notes**
+
+- Game content (editions, paragraphs, answers) is static in `src/data/editions.json`.
+- Because Supabase is a Backend-as-a-Service, the browser talks to the database directly and
+  Row Level Security is the access-control layer.
+- Sensitive work runs outside the browser: duel results are decided by Postgres triggers, and
+  account recovery runs in server routes that use the service-role key.
+- Round scoring currently runs in the browser (see Known limitations).
+
 ## Getting started
 
 Requirements: Node.js 20 or newer and a Supabase project.
@@ -48,6 +92,12 @@ npm start        # serve the production build
 npm run lint
 ```
 
+## Deployment
+
+The app is deployed on Vercel from the `main` branch. Add the three environment variables above
+in the Vercel project settings, and add the deployed URL to Supabase under
+Authentication → URL Configuration (Site URL and Redirect URLs).
+
 ## Database
 
 The app uses Supabase tables for profiles, glossary progress, duels, notifications and account
@@ -56,8 +106,6 @@ Row Level Security policies live in the Supabase project.
 
 Duel rules are enforced in Postgres triggers, not in the browser. After creating the tables,
 run **`supabase/duel-rules.sql`** once in the Supabase SQL editor. The script can be re-run safely.
-
-Game content (editions, paragraphs, answers) is static in `src/data/editions.json`.
 
 ## Game rules
 
