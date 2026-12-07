@@ -572,7 +572,17 @@ export default function GlossaryPage() {
                       >
                         <Volume2 className="h-3.5 w-3.5" aria-hidden />
                       </button>
-                      {word.phonetic && <span className="truncate">{word.phonetic}</span>}
+                      {word.phonetic && (
+                        <span
+                          className="truncate text-[15px] font-normal normal-case tracking-normal"
+                          style={{
+                            fontFamily:
+                              '"Segoe UI", "Lucida Grande", "Helvetica Neue", Arial, "Noto Sans", sans-serif',
+                          }}
+                        >
+                          {word.phonetic}
+                        </span>
+                      )}
                       <span className="ml-auto shrink-0">[{word.partOfSpeech.toLowerCase()}]</span>
                     </div>
                     <hr className="my-3 border-ink" />
